@@ -40,6 +40,8 @@ def test_batch_marks_malformed_schema_invalid_and_retains_other_answers(tmp_path
     documents = [{"document_id": "a", "text": "Great app."},
                  {"document_id": "b", "text": "Great tool."}]
     gold = {"a": "no", "b": "no"}
+    manifest = tmp_path / "manifest.csv"
+    manifest.write_text("document_id,label\na,no\nb,no\n", encoding="utf-8")
 
     def call(doc):
         if doc["document_id"] == "a":
@@ -47,7 +49,7 @@ def test_batch_marks_malformed_schema_invalid_and_retains_other_answers(tmp_path
         return dict(document_id="b", state="no", actor=None, task=None,
                     obstacle=None, outcome=None, quote=None), {}
 
-    result = semantic.execute(tmp_path / "run", documents, gold, {}, call)
+    result = semantic.execute(tmp_path / "run", documents, gold, {}, call, manifest=manifest)
     assert result["status"] == "MEASURED"
     assert result["semantic"]["invalid"] == 1
     assert result["semantic"]["by_label"]["no"]["no"] == 1

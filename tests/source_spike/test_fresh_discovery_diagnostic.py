@@ -1,9 +1,12 @@
 import json
 
+import pytest
+
 from src.source_spike import fresh_integrated_discovery as fresh
 from src.source_spike import fresh_discovery_diagnostic as diagnostic
 
 
+@pytest.mark.usefixtures('fresh_discovery_protocol')
 def test_observer_preserves_rejection_and_saves_exact_failed_response(tmp_path, monkeypatch):
     record = {'id': 'example:1', 'kind': 'archived_summary', 'role': 'user',
               'source': 'example.org', 'url': 'https://example.org/1', 'summary': 'Original source text.',

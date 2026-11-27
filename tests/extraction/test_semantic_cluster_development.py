@@ -28,6 +28,7 @@ def test_pair_metrics_separate_missed_merges_and_false_merges():
     assert result["merge_recall"] == 0.5
 
 
+@pytest.mark.historical_replay
 def test_saved_input_has_positive_and_negative_reference_pairs():
     records, pairs, bindings = cluster.prepare()
     assert len(records) == 41

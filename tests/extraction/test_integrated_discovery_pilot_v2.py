@@ -114,6 +114,7 @@ def test_family_partition_and_alternative_links_reject_unknown_or_duplicate_ids(
             {'group_id': 'group-001', 'relation': 'PARTIAL_FEATURE_MATCH', 'reason': 'duplicate'}], 'reason': 'match'}])
 
 
+@pytest.mark.historical_replay
 def test_v2_check_binds_same_input_to_v1_baseline():
     completed = subprocess.run([sys.executable, '-m', 'src.extraction.integrated_discovery_pilot',
                                 '--version', '2', '--check'], text=True, capture_output=True, check=True)
@@ -125,6 +126,27 @@ def test_v2_check_binds_same_input_to_v1_baseline():
     assert receipt['baseline']['paid_persisting_sources'] == 0
     assert receipt['baseline']['public_excerpt_assessed_sources'] == 11
     assert len(receipt['baseline_sha256']) == 64
+
+
+def test_v2_baseline_verifies_snapshot_and_task_coverage(tmp_path):
+    records = [source('a', 'user', 'Merge weekly reports.')]
+    receipt = {'inputs_sha256': {'fixture': 'fixed-snapshot'}}
+    baseline = {**receipt, 'status': 'REPLAY_COMPLETE', 'documents': 1, 'tasks': 0, 'groups': 0,
+                'abstained_sources': 1, 'repeated_demand_groups': 0, 'candidates': []}
+    (tmp_path / 'input.json').write_text(json.dumps({'records': records}), encoding='utf-8')
+    (tmp_path / 'result.json').write_text(json.dumps(baseline), encoding='utf-8')
+    tasks = tmp_path / 'tasks.json'
+    tasks.write_text(json.dumps({'output': {'records': [{'source_id': 'a', 'tasks': []}]}}), encoding='utf-8')
+
+    binding = pilot.bind_baseline(records, receipt, baseline_root=tmp_path)
+
+    assert binding['baseline']['abstained_source_ids'] == ['a']
+    assert len(binding['baseline_sha256']) == len(binding['baseline_tasks_sha256']) == 64
+    with pytest.raises(ValueError, match='input snapshot differ'):
+        pilot.bind_baseline([{**records[0], 'summary': 'Changed source.'}], receipt, baseline_root=tmp_path)
+    tasks.write_text(json.dumps({'output': {'records': []}}), encoding='utf-8')
+    with pytest.raises(ValueError, match='task coverage differs'):
+        pilot.bind_baseline(records, receipt, baseline_root=tmp_path)
 
 
 def _abstentions(stage, items):

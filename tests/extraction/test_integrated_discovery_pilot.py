@@ -12,7 +12,8 @@ def record(key, role, text, **extra):
             "archive": "fixture", **extra}
 
 
-def test_intake_excludes_blocked_deduplicates_and_strips_reference_labels():
+@pytest.mark.historical_replay
+def test_saved_intake_excludes_expected_number_of_blocked_sources():
     rows, receipt = pilot.prepare()
     assert len(rows) >= 45
     assert len({r['id'] for r in rows}) == len(rows)
@@ -21,6 +22,36 @@ def test_intake_excludes_blocked_deduplicates_and_strips_reference_labels():
     assert all(not {'label', 'scope', 'rationale', 'problem_key', 'fit', 'resolution'} & r.keys() for r in rows)
     assert any(r['kind'] == 'public_excerpt' for r in rows)
     assert any(r['role'] == 'alternative' for r in rows)
+
+
+def test_intake_excludes_blocked_deduplicates_and_strips_reference_labels(tmp_path, monkeypatch):
+    demand = {'access': 'DIRECT_OPEN', 'url': 'https://www.reddit.com/r/excel/comments/abc1/work/',
+              'summary': 'I merge files in the same report each week.', 'label': 'internal label'}
+    inputs = {
+        'broad': [demand, {'access': 'BLOCKED'}],
+        'expansion': [{**demand, 'url': 'https://reddit.com/r/excel/comments/abc1/other/'}],
+        'crosscheck': [{'access': 'DIRECT_OPEN', 'id': 'alternative',
+                        'url': 'https://example.test/tool', 'observation': 'Combines workbooks.',
+                        'role': 'alternative', 'rationale': 'internal review'}],
+        'invoice': [],
+        'excerpts': [{'source_id': 'user', 'source_url': 'https://example.test/user',
+                      'problem': 'The report missed a file.', 'followup': 'I corrected the input folder.',
+                      'context': 'Weekly report.', 'resolution': 'internal reference'}],
+    }
+    monkeypatch.setattr(pilot, 'ROOT', tmp_path)
+    for name, members in inputs.items():
+        path = tmp_path / pilot.INPUTS[name]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({'cases' if name == 'excerpts' else 'records': members}), encoding='utf-8')
+
+    rows, receipt = pilot.prepare()
+
+    assert [row['id'] for row in rows] == ['reddit:abc1', 'alternative', 'user']
+    assert receipt['excluded_access'] == receipt['excluded_duplicates'] == 1
+    assert set(receipt['inputs_sha256']) == set(pilot.INPUTS.values())
+    assert receipt['roles'] == {'buyer': 1, 'alternative': 1, 'user': 1}
+    assert rows[-1]['kind'] == 'public_excerpt'
+    assert all(not {'label', 'rationale', 'resolution'} & row.keys() for row in rows)
 
 
 def test_empty_task_is_explicit_abstention_but_missing_source_is_invalid():

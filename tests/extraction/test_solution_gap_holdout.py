@@ -3,6 +3,7 @@ import json
 import pytest
 
 
+@pytest.mark.usefixtures('solution_gap_manifests')
 def test_holdout_model_input_excludes_labels_rationale_and_provenance():
     from src.extraction import solution_gap_holdout as holdout
 
@@ -14,6 +15,7 @@ def test_holdout_model_input_excludes_labels_rationale_and_provenance():
     assert doc["source"] == "public-evidence-excerpts"
 
 
+@pytest.mark.usefixtures('solution_gap_manifests')
 def test_rejects_duplicate_source_and_excessive_quotation():
     from src.extraction import solution_gap_holdout as holdout
 
@@ -27,6 +29,7 @@ def test_rejects_duplicate_source_and_excessive_quotation():
         holdout.prepare(data)
 
 
+@pytest.mark.usefixtures('solution_gap_manifests')
 def test_measured_batch_uses_existing_scoring_and_never_promotes(tmp_path):
     from src.extraction import solution_gap_holdout as holdout
 
@@ -46,6 +49,7 @@ def test_measured_batch_uses_existing_scoring_and_never_promotes(tmp_path):
         holdout.execute(tmp_path / "run", call)
 
 
+@pytest.mark.usefixtures('solution_gap_manifests')
 def test_permission_failure_has_no_semantic_score(tmp_path):
     from src.extraction import solution_gap_holdout as holdout
     from src.extraction.codex_cli_diagnostic import CliContractError

@@ -3,6 +3,7 @@ import json
 import pytest
 
 
+@pytest.mark.usefixtures('solution_gap_manifests')
 def test_two_disjoint_sets_hidden_labels():
     from src.extraction import solution_gap_holdout_v2 as v2
 
@@ -15,6 +16,7 @@ def test_two_disjoint_sets_hidden_labels():
                for row in json.loads(doc["text"]))
 
 
+@pytest.mark.usefixtures('solution_gap_manifests')
 def test_rejects_reused_source_in_fresh_set():
     from src.extraction import solution_gap_holdout_v2 as v2
     from src.extraction import solution_gap_holdout as v1
@@ -26,6 +28,7 @@ def test_rejects_reused_source_in_fresh_set():
         v2.prepare(new)
 
 
+@pytest.mark.usefixtures('solution_gap_manifests')
 def test_separate_gates_do_not_hide_fresh_failure(tmp_path):
     from src.extraction import solution_gap_holdout_v2 as v2
 
@@ -46,6 +49,7 @@ def test_separate_gates_do_not_hide_fresh_failure(tmp_path):
     assert len(json.loads((tmp_path / "run" / "predictions.json").read_text())["rows"]) == 33
 
 
+@pytest.mark.usefixtures('solution_gap_manifests')
 def test_incomplete_call_never_reports_semantic_metrics(tmp_path):
     from src.extraction import solution_gap_holdout_v2 as v2
     from src.extraction.codex_cli_diagnostic import CliContractError

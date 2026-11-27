@@ -69,6 +69,7 @@ def test_collection_shortfall_is_not_a_completed_100_document_sample(tmp_path):
         fresh.collect(root, SE(), TED(), fresh.Selection(), {'model': 'fixture'})
 
 
+@pytest.mark.usefixtures('fresh_discovery_protocol')
 def test_partial_sample_uses_frozen_v2_and_refuses_modified_snapshot(tmp_path, monkeypatch):
     class SE:
         def fetch_questions(self, **kwargs):

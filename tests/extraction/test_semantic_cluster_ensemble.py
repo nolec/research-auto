@@ -1,3 +1,5 @@
+import pytest
+
 from src.extraction import semantic_cluster_ensemble as ensemble
 
 
@@ -13,6 +15,7 @@ def test_overlapping_groups_preserve_distinct_tasks_without_transitive_merges():
     assert result["semantic"]["false_merges"] == 0
 
 
+@pytest.mark.historical_replay
 def test_real_saved_runs_are_combined_without_promoting_opportunities():
     result = ensemble.prepare()
     assert result["documents"] == 41

@@ -26,6 +26,7 @@ def test_ai_review_is_accepted_with_distinct_provenance_and_reasons():
         holdout.read_labels(docs, "abc", {**payload, "reasons": {}})
 
 
+@pytest.mark.historical_replay
 def test_real_holdout_has_four_sources_and_excludes_development():
     documents, _ = holdout.prepare()
     assert len(documents) == 40
@@ -35,6 +36,7 @@ def test_real_holdout_has_four_sources_and_excludes_development():
                 "github": 10, "stackexchange": 10, "steam": 10, "ted": 10}
 
 
+@pytest.mark.historical_replay
 def test_korean_review_records_all_original_documents_without_labels():
     import json
     documents, digest = holdout.prepare()
