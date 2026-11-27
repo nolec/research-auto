@@ -10,6 +10,19 @@ The previous 40-document exploration used a historical, purposive corpus. Every 
 4. Run `python3 -m src.extraction.fresh_buyer_intake SNAPSHOT.json NEW_RESULT.json` to reject wrong sources, duplicate listing IDs, out-of-window dates and off-scope rows. Per-arm caps are enforced. No buyer identity is inferred from a listing ID. Budget, hiring and actual payment remain separate.
 5. Independently audit source meaning and buyer independence for shortlisted direct cases; then seek counter-evidence, actual spending and accessible customer channels. Keep the PRD evidence gate unchanged. Do not generate authoritative cards from index-only data.
 
+## Freelancer publication dates
+
+Use the same screener with `--fetch-freelancer` to look up up to 20 distinct Freelancer listings whose public pages were opened and whose scope was accepted for review.
+
+```sh
+python3 -m src.extraction.fresh_buyer_intake SNAPSHOT.json NEW_RESULT.json --fetch-freelancer
+python3 -m src.extraction.fresh_buyer_intake SNAPSHOT.json REPLAY.json --freelancer-receipts NEW_RESULT.json
+```
+
+The screener matches both the project ID and the listing path before using the API's `time_submitted` UTC date. It keeps the original date observation and counts the 90 calendar dates through `as_of`, inclusive. If a lookup fails, the original observation remains in effect. A 401, 403, or 429 stops further lookups for that run. The saved result retains the fields needed to replay the screen without network requests. Running without either option continues to use the snapshot alone.
+
+`recent_api_date_direct` counts direct-fit leads with an API date inside the window. `recent_day_only_direct` counts leads with a date recorded from the listing or search index. Posted budgets, displayed hiring, and award signals have their own fields or counts. An API award status leaves actual payment and buyer independence unknown. The results still require review before they can qualify as official evidence.
+
 ## 2026-11-22 initial discovery
 
 The 18-row snapshot is a retrospective purposive result of the search, not a pre-registered collection experiment. Search coverage and capped import are not the same as automatic marketplace collection. Source selection and fit annotations are AI assisted. Four direct Upwork page opens returned 403; the direct Freelancer consolidation listing was opened. No access restriction was bypassed, no paid API call or buyer contact occurred.
