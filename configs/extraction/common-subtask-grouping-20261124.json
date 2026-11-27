@@ -1,0 +1,17 @@
+{
+  "input_sha256": "da7c7a78e4c5d00e57f1936970ecdb26e14103187d370d7fe1b0a760f47f5ace",
+  "input_arm": "enriched",
+  "pairs": [
+    ["task-005", "task-008", "same"],
+    ["task-003", "task-004", "same"],
+    ["task-005", "task-009", "different"],
+    ["task-006", "task-007", "different"],
+    ["task-007", "task-010", "different"],
+    ["task-008", "task-009", "different"],
+    ["task-010", "task-011", "different"],
+    ["task-010", "task-012", "different"],
+    ["task-013", "task-014", "different"],
+    ["task-013", "task-015", "different"],
+    ["task-014", "task-015", "different"]
+  ]
+}
