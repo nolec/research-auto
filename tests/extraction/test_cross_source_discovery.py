@@ -1,5 +1,6 @@
 import json
 from datetime import date
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -419,6 +420,29 @@ def test_excel_refresh_compares_weekly_buyer_in_a_mixed_group(tmp_path, excel_re
     assert sorted(ref['source_id'] for ref in candidate['references']) == [
         'freelancer:40698089', 'freelancer:40718187', 'freelancer:40813052', 'microsoft:1352370',
     ]
+
+
+def test_fillable_pdf_links_equivalent_work_across_source_formats(tmp_path):
+    from src.extraction import cross_source_discovery as cross
+
+    path = Path(__file__).parents[1] / 'fixtures' / 'cross-source-fillable-pdf-v2.json'
+    saved = json.loads(path.read_text(encoding='utf-8'))
+    receipts = {'source-links': saved['source_links'], 'source-link-review': saved['scope_review']}
+
+    def replay(stage, items, prompt, schema):
+        receipt = receipts[stage]
+        assert cross.digest(items) == receipt['input_sha256']
+        assert sha256(prompt.encode()).hexdigest() == receipt['prompt_sha256']
+        assert cross.digest(schema) == receipt['schema_sha256']
+        return receipt['output']
+
+    candidates, _ = cross._link_candidates(saved['candidates'], saved['records'], tmp_path, replay)
+    memberships = [{ref['source_id'] for ref in candidate['references']} for candidate in candidates]
+    required = set(saved['expected_joint_sources'])
+    matching = [group for group in memberships if required <= group]
+    assert len(matching) == 1, memberships
+    for distinct in saved['expected_separate_sources']:
+        assert [group for group in memberships if distinct in group] == [{distinct}]
 
 
 def test_unreviewed_source_link_stops_before_assessment(tmp_path):

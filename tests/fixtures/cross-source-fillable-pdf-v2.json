@@ -1,0 +1,226 @@
+{
+  "records": [
+    {
+      "id": "freelancer:40747065",
+      "url": "https://www.freelancer.com/projects/adobe-acrobat/convert-word-form-fillable-pdf-40747065",
+      "role": "buyer",
+      "summary": "a three-page Microsoft Word document that I need reproduced as a fillable PDF",
+      "context": "Preserve the layout of a reusable Word form while adding interactive text fields and checkboxes. The request excludes signatures and calculations."
+    },
+    {
+      "id": "freelancer:40501069",
+      "url": "https://www.freelancer.com/projects/adobe-acrobat/make-pdf-fillable-signable",
+      "role": "buyer",
+      "summary": "I have an existing PDF that people currently can’t type in",
+      "context": "Convert the existing flat PDF to a reusable fillable form with text fields and checkboxes at the existing locations without changing layout. Date validation and a signature field are extra requirements."
+    },
+    {
+      "id": "freelancer:40828289",
+      "url": "https://www.freelancer.com/projects/40828289",
+      "role": "buyer",
+      "summary": "I have already built a fillable PDF for internal use, but the file still looks homemade.",
+      "context": "Improve the design, spacing, alignment and tab order of a working fillable PDF while preserving its existing input fields."
+    },
+    {
+      "id": "adobecommunity:1256117",
+      "url": "https://community.adobe.com/questions-9/add-a-form-field-after-it-s-generated-1256117",
+      "role": "user",
+      "summary": "I created a fillable form using an existing pdf.",
+      "context": "Some intended fields were missing after automatic conversion by Acrobat Prepare Forms. The author manually drew the missing fields following the Adobe reply and sent the form.",
+      "followup": "That worked wonderfully. I got the form completed and out the door."
+    },
+    {
+      "id": "adobecommunity:1549313",
+      "url": "https://community.adobe.com/questions-9/unable-to-use-fill-and-sign-options-that-worked-before-1549313",
+      "role": "user",
+      "summary": "I want to fill in a PDF using Fill & Sign and the textbox tool.",
+      "context": "The recipient wants to enter their own text and signature on one copy of a PDF. Adobe suggested updating the app; there is no observed author confirmation in the packet."
+    },
+    {
+      "id": "note:sankikensetsu:nb690f62ea2db",
+      "url": "https://note.com/sankikensetsu/n/nb690f62ea2db",
+      "role": "user",
+      "summary": "印刷して手書きしてもらって、また回収してスキャンする。",
+      "context": "The company previously used a flat PDF rental application. The author used Claude and Python to add reusable text fields and selection controls over the existing layout. Initially some selections could disappear after reopening. In the final PDF the author tested a saved file in Acrobat Reader.",
+      "followup": "○で囲む欄は、保存して閉じて開き直しても消えない"
+    }
+  ],
+  "candidates": [
+    {
+      "id": "group-001",
+      "name": "3쪽 Word 양식의 레이아웃을 유지한 입력형 PDF 변환",
+      "delivery_hypothesis": {
+        "mode": "ONLINE_POSSIBLE",
+        "reason": "Word 원본을 받아 텍스트 입력란과 체크박스가 있는 재사용 PDF를 제작해 전달할 수 있다."
+      },
+      "references": [
+        {
+          "source_id": "freelancer:40747065",
+          "role": "buyer",
+          "task": "3쪽짜리 Word 양식의 레이아웃을 유지하면서 텍스트 입력란과 체크박스가 있는 재사용 가능한 PDF로 변환한다."
+        }
+      ]
+    },
+    {
+      "id": "group-002",
+      "name": "기존 PDF에 입력란·체크박스·날짜 검증·서명란 추가",
+      "delivery_hypothesis": {
+        "mode": "ONLINE_POSSIBLE",
+        "reason": "기존 PDF의 레이아웃을 유지하면서 필드를 추가하고 날짜 검증을 설정할 수 있다."
+      },
+      "references": [
+        {
+          "source_id": "freelancer:40501069",
+          "role": "buyer",
+          "task": "직접 입력할 수 없는 기존 PDF의 레이아웃을 유지하면서 텍스트 입력란과 체크박스를 추가하고, 날짜 입력 검증과 서명란을 갖춘 재사용 양식으로 변환한다."
+        }
+      ]
+    },
+    {
+      "id": "group-003",
+      "name": "작동 중인 PDF 양식의 디자인과 탭 이동 순서 개선",
+      "delivery_hypothesis": {
+        "mode": "ONLINE_POSSIBLE",
+        "reason": "기존 입력 필드를 유지하면서 디자인, 간격, 정렬과 탭 이동 순서를 수정할 수 있다."
+      },
+      "references": [
+        {
+          "source_id": "freelancer:40828289",
+          "role": "buyer",
+          "task": "내부용으로 이미 작동하는 PDF 양식의 입력 필드를 유지하면서 디자인, 간격, 정렬, 탭 이동 순서를 다듬는다."
+        }
+      ]
+    },
+    {
+      "id": "group-005",
+      "name": "Acrobat 자동 변환에서 누락된 PDF 입력 필드 보완",
+      "delivery_hypothesis": {
+        "mode": "ONLINE_POSSIBLE",
+        "reason": "자동 변환된 PDF를 받아 누락된 입력란을 수동으로 추가할 수 있다."
+      },
+      "references": [
+        {
+          "source_id": "adobecommunity:1256117",
+          "role": "user",
+          "task": "기존 PDF를 Acrobat에서 입력 양식으로 자동 변환할 때 누락된 입력 필드를 수동으로 추가해 양식을 완성한다."
+        }
+      ]
+    },
+    {
+      "id": "group-006",
+      "name": "Fill & Sign과 텍스트 상자로 PDF 한 부에 텍스트와 서명 입력",
+      "delivery_hypothesis": {
+        "mode": "ONLINE_POSSIBLE",
+        "reason": "작성자가 PDF 파일에 자신의 텍스트와 서명을 직접 입력하고 저장할 수 있다."
+      },
+      "references": [
+        {
+          "source_id": "adobecommunity:1549313",
+          "role": "user",
+          "task": "PDF를 받은 사람이 Fill & Sign과 텍스트 상자 도구를 사용해 PDF 한 부에 자신의 텍스트와 서명을 입력한다."
+        }
+      ]
+    },
+    {
+      "id": "group-004",
+      "name": "저장 후 다시 열어도 선택값이 유지되는 대여 신청 PDF 제작",
+      "delivery_hypothesis": {
+        "mode": "ONLINE_POSSIBLE",
+        "reason": "인쇄·수기 작성·회수·스캔을 대신할 입력형 PDF를 만들고 파일을 다시 열어 선택값이 유지되는지 확인할 수 있다."
+      },
+      "references": [
+        {
+          "source_id": "note:sankikensetsu:nb690f62ea2db",
+          "role": "user",
+          "task": "인쇄해 손으로 작성한 뒤 회수하고 스캔해야 했던 대여 신청서를 PDF에서 직접 작성할 수 있게 바꾼다. 저장한 파일을 닫았다 열어도 선택한 항목이 유지되어야 한다."
+        }
+      ]
+    }
+  ],
+  "expected_joint_sources": [
+    "freelancer:40747065",
+    "freelancer:40501069",
+    "note:sankikensetsu:nb690f62ea2db"
+  ],
+  "expected_separate_sources": [
+    "freelancer:40828289",
+    "adobecommunity:1549313"
+  ],
+  "source_links": {
+    "input_sha256": "3624f63927f3e1e1e853b808e920512e5303a8fde784237355d09a60df7b1a8d",
+    "prompt_sha256": "b08067ef9493412240612bed855ccf7027b373b2c05cfd41208fb64ce91835b5",
+    "schema_sha256": "b4896cfad3f5dcd1a386fa59f224bff3e60d0cf4cc8adbf7822a11b01e0ad323",
+    "output": {
+      "document_id": "source-links",
+      "links": [
+        {
+          "buyer_group_ids": [
+            "group-001",
+            "group-002"
+          ],
+          "shared_task": "기존 양식의 레이아웃을 유지하면서 입력 필드를 추가해 재사용 가능한 PDF 양식으로 변환",
+          "support": [
+            {
+              "field": "summary",
+              "quote": "a three-page Microsoft Word document that I need reproduced as a fillable PDF",
+              "source_id": "freelancer:40747065"
+            },
+            {
+              "field": "summary",
+              "quote": "I have an existing PDF that people currently can’t type in",
+              "source_id": "freelancer:40501069"
+            },
+            {
+              "field": "summary",
+              "quote": "I created a fillable form using an existing pdf.",
+              "source_id": "adobecommunity:1256117"
+            },
+            {
+              "field": "followup",
+              "quote": "○で囲む欄は、保存して閉じて開き直しても消えない",
+              "source_id": "note:sankikensetsu:nb690f62ea2db"
+            }
+          ],
+          "user_group_ids": [
+            "group-005",
+            "group-004"
+          ]
+        }
+      ]
+    }
+  },
+  "scope_review": {
+    "input_sha256": "444b8a3e7aa07db3f8523047a51b4af5bf86792f4ae6cbc2d536559295ab4b59",
+    "output": {
+      "document_id": "source-link-review",
+      "reviews": [
+        {
+          "group_id": "group-001",
+          "link_index": 0,
+          "reason": "The buyer requests a reusable fillable PDF that reproduces the three-page Word form’s layout and adds text fields and checkboxes.",
+          "state": "SUPPORTED"
+        },
+        {
+          "group_id": "group-002",
+          "link_index": 0,
+          "reason": "The buyer requests a reusable fillable version of the existing flat PDF, with text fields and checkboxes placed in the original layout.",
+          "state": "SUPPORTED"
+        },
+        {
+          "group_id": "group-005",
+          "link_index": 0,
+          "reason": "The user converted an existing PDF into a fillable form and manually placed missing fields in their intended locations, then confirmed the form was completed and sent.",
+          "state": "SUPPORTED"
+        },
+        {
+          "group_id": "group-004",
+          "link_index": 0,
+          "reason": "The user added text fields and selection controls over the original rental application layout, then confirmed that saved selections persisted after reopening.",
+          "state": "SUPPORTED"
+        }
+      ]
+    },
+    "prompt_sha256": "90382cb8a41ac4a673a4b017bc17edc8529edae83b5aaa313d38d9c710309161",
+    "schema_sha256": "6461b8a8f3f07803023471532cd03acfeedb4aef7da6a36dff1138c6076bbec0"
+  }
+}

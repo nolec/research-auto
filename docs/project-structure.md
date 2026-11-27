@@ -28,6 +28,7 @@
 | 기능 | 새 진입점 | 기존 진입점 |
 | --- | --- | --- |
 | 수요 탐색 UI | `python3 -m src.research_console --serve` | 동일 |
+| 실제 후보 판정 | `python3 -m src.extraction.candidate_assessment --help` | V2 수집·분석 결과 사용 |
 | Excel 정리 | `python3 -m src.services.spreadsheet --help` | `python3 -m src.spreadsheet_pilot --help` |
 | 기간별 보고서 | `python3 -m src.services.periodic_report --help` | `python3 -m src.periodic_report --help` |
 | 송장 대조 | `from src.services.invoice_reconciliation import reconcile` | `from src.invoice_reconciliation_pilot import reconcile` |
@@ -50,3 +51,22 @@ PYTHONDONTWRITEBYTECODE=1 "$runtime/python/bin/python3" -m pytest -q -p no:cache
 일부 historical replay는 `artifacts/extraction/calibration/audit-local/` 및 `artifacts/evidence-pilot/`의 로컬 관측, 해시 결합 manifest를 필요로 한다. Git에서 코드만 조회해도 이전 측정 자료 전체를 얻을 수 있는 것은 아니다. 고객 데이터·원본 문서·미검토 공개 발췌·대용량 이미지·실행 산출물은 로컬에 남긴다. 기존 자료는 이번 정리에서 삭제하지 않았다.
 
 정리 설계: [설계](superpowers/specs/2026-11-24-feature-boundaries-design.md), [실행 계획](superpowers/plans/2026-11-24-feature-boundaries.md), [기능별 커밋 대상](feature-commit-plan-20261124.md).
+
+## 실제 후보 판정
+
+`python3 -m src.extraction.candidate_assessment --intake <수집 JSON> --analysis <V2 분석 JSON> --out-dir <새 폴더>`로 실행한다. 같은 입력에 결합된 보강 결과는 `--enrichment`로 제공한다. `review.md`에 후보별 판정이 나오며 `result.json`에는 원문 인용, 모델 신호, 공개 추정액, 기준별 누락 항목이 들어 있다.
+
+사람이 원문을 확인했다면 `--review`에 분석 파일의 `analysis_sha256`, 검토자 `reviewer`, 후보 ID로 묶은 `candidates`를 전달한다. 후보별 `evidence`는 [근거 계약](../schemas/evidence.schema.json)을 사용한다. `checks`에는 반증(`counter`), 제약(`blocker`), 납품 범위(`scope`), 온라인·1인 가능 여부(`online`, `solo`), 원화 초기 비용(`initial_cost_krw`)을 기록한다. `REVIEW`는 사람 검토 대상이다. 공식 사업 기회 승격은 별도 단계다.
+
+### 발주와 사용자 원문을 함께 판정
+
+```sh
+python3 -m src.extraction.cross_source_discovery --input PACKET.json --check
+python3 -m src.extraction.cross_source_discovery --input PACKET.json --out-dir NEW_OUTPUT
+```
+
+입력에 기준일 `as_of`와 `records` 배열을 넣는다. 각 출처의 필드는 `id`, `url`, `role`(`buyer`, `user`, `alternative`), `published_date`, 원문 `summary`다. 대체 기능 문서의 게시일이 불명확하면 비워 둔다. 인용할 수 있는 후속 결과는 `followup`에 넣고, 배경 설명은 `context`에 넣는다.
+
+V2가 작업을 추출해 묶는다. 모든 발주 원문이 하나의 공통 작업을 뒷받침하면 발주 그룹을 먼저 통합한다. 같은 작업을 뒷받침하는 사용자 그룹을 연결하고, 판정에서 각 출처를 한 번씩 집계한다. 통합 후에도 사용자 출처가 서로 다른 발주 후보에 걸치면 해당 연결을 보류하고 사유를 저장한다. 원문 검토 기록은 후보 ID 없이 `reviewer`와 `evidence`로 전달할 수 있다. 한 출처가 여러 후보에 걸치거나 인용이 해당 작업과 맞지 않으면 그 기록의 적용을 보류한다. 판정에는 기존 기준을 사용한다.
+
+`result.json`은 발주와 사용자 사례가 함께 있는 후보 ID와 검토 근거 연결 결과를 보여 준다. `v2/`에는 분석 단계별 기록, `source-links.json`과 `linked-analysis.json`에는 연결 인용과 판정에 전달한 후보, `assessment.json`과 `review.md`에는 판정 결과가 저장된다. V2가 시간 초과로 중단되면 동일한 입력에 `--resume-from PREVIOUS_OUTPUT/v2`를 사용해 확인된 단계부터 다시 실행할 수 있다. V2 분석까지 완료했다면 `--v2-result PREVIOUS_OUTPUT/v2/result.json`으로 연결과 판정만 실행할 수 있다.

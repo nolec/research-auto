@@ -17,11 +17,18 @@ from src.source_spike.fresh_integrated_discovery import canonical, digest
 LINK_PROMPT = """First group buyer groups whose sources request one specific
 shared operation. Put those group IDs together in buyer_group_ids in a single
 proposal. The same operation must be supported by EVERY buyer source in the
-proposal. A buyer group may appear in at most one proposal. Compare the input,
-the requested change, and the purpose of the resulting artifact. Manual
-execution and automation can be delivery methods for the same operation when
-they produce the same functional result. Shared users and intermediate
-artifacts do not establish that buyer groups belong together. A buyer group
+proposal. A buyer group may appear in at most one proposal. Compare the role
+of the existing input, the requested transformation, and the functional
+deliverable. Group buyers across input formats when each explicitly requires
+the same transformation of the same kind of artifact and the same functional
+deliverable. For example, adding reusable input fields to the layout of an
+existing form can match whether the source is an editable document or a flat
+export. Separate requests that improve an already working form's design or
+fill out one copy. Additional acceptance requirements do not prevent a match
+if each source explicitly requires the shared transformation and deliverable.
+Manual execution and automation can also be delivery methods for the same
+operation. Shared users and intermediate artifacts do not establish that buyer
+groups belong together. A buyer group
 can already contain linked user sources. Compare every member, including those
 users, before proposing the group. Include each qualifying buyer group even if
 it already has user evidence.
