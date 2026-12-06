@@ -259,6 +259,39 @@ def test_same_operation_buyer_groups_share_user_sources_once(tmp_path):
     assert assessed['decision'] == 'HOLD'
 
 
+def test_file_merge_links_six_demand_sources_and_retains_power_query(tmp_path):
+    from src.extraction import cross_source_discovery
+
+    records = {}
+    buyers = [_group(f'buyer-{n}', 'buyer', [f'order-{n}'], records) for n in range(1, 6)]
+    merge_user = _group('merge-user', 'user', ['monthly-file-merge'], records)
+    monitoring = _group('monitoring', 'user', ['monitoring-sheet'], records)
+    power_query = _group('alternative', 'alternative', ['power-query-folder'], records)
+    proposal = _proposal(buyers, [merge_user], records)
+    proposal['shared_task'] = 'Append rows from Excel files into one master sheet'
+    buyers[1]['references'].extend(power_query['references'])
+
+    def call(stage, items, prompt, schema):
+        assert stage == 'source-links'
+        assert [group['id'] for group in items['buyer']] == proposal['buyer_group_ids']
+        assert {ref['source_id'] for group in items['buyer'] for ref in group['members']} == {
+            f'order-{n}' for n in range(1, 6)
+        }
+        assert [group['id'] for group in items['user']] == ['merge-user', 'monitoring']
+        return {'document_id': stage, 'links': [proposal]}
+
+    candidates, _ = cross_source_discovery._link_candidates(
+        [*buyers, merge_user, monitoring], list(records.values()), tmp_path, _with_link_review(call),
+    )
+    merged, separate = candidates
+    assert merged['v2_group_ids'] == [*proposal['buyer_group_ids'], 'merge-user']
+    assert {ref['source_id'] for ref in merged['references'] if ref['role'] in {'buyer', 'user'}} == {
+        *(f'order-{n}' for n in range(1, 6)), 'monthly-file-merge',
+    }
+    assert [ref for ref in merged['references'] if ref['role'] == 'alternative'] == power_query['references']
+    assert separate == monitoring
+
+
 def test_buyer_merge_without_user_links_reaches_assessment(tmp_path):
     from src.extraction import cross_source_discovery
 

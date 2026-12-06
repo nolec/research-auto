@@ -197,7 +197,8 @@ def _link_candidates(candidates, records, root, call):
     groups = {'buyer': {}, 'user': {}}
     for candidate in candidates:
         refs = candidate['references']
-        roles = {ref['role'] for ref in refs}
+        # Alternative evidence stays on the candidate. Same-task links cite demand sources.
+        roles = {ref['role'] for ref in refs if ref['role'] != 'alternative'}
         if 'buyer' in roles and roles <= {'buyer', 'user'}:
             groups['buyer'][candidate['id']] = candidate
         elif roles == {'user'}:
@@ -213,7 +214,7 @@ def _link_candidates(candidates, records, root, call):
                     key: by_source[ref['source_id']][key] for key in ('summary', 'followup', 'context')
                     if key in by_source[ref['source_id']]
                 }}
-                for ref in c['references']
+                for ref in c['references'] if ref['role'] != 'alternative'
             ],
         } for c in candidates_by_id.values()]
         for role, candidates_by_id in groups.items()
@@ -226,7 +227,7 @@ def _link_candidates(candidates, records, root, call):
         raise ValueError('Source link response identity mismatch')
 
     member_ids = {
-        group_id: {ref['source_id'] for ref in candidate['references']}
+        group_id: {ref['source_id'] for ref in candidate['references'] if ref['role'] != 'alternative'}
         for by_id in groups.values() for group_id, candidate in by_id.items()
     }
     proposed_buyers = set()
