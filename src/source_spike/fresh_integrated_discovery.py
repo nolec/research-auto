@@ -154,10 +154,10 @@ def record(key, url, role, published, title, excerpt, arm, **extra):
             'archive': str(RUN.relative_to(ROOT) / 'result.json'), **extra}
 
 
-def select_questions(site, items, state):
+def select_questions(site, items, state, *, start=START, end=END, limit=ARM_CAP):
     rows, rejected = [], Counter()
     for item in items[:PAGE_CAP]:
-        if len(rows) == ARM_CAP:
+        if len(rows) == limit:
             break
         qid, creation = item.get('question_id'), item.get('creation_date')
         owner = item.get('owner')
@@ -169,7 +169,7 @@ def select_questions(site, items, state):
         url = f'https://{site}.stackexchange.com/questions/{qid}'
         license_value = item.get('content_license')
         if (type(qid) is not int or qid <= 0 or type(owner_id) is not int or owner_id <= 0
-                or canonical(item.get('link')) != canonical(url) or not START <= published <= END
+                or canonical(item.get('link')) != canonical(url) or not start <= published <= end
                 or license_value not in ('CC BY-SA 2.5', 'CC BY-SA 3.0', 'CC BY-SA 4.0')):
             rejected['provenance'] += 1
             continue
@@ -200,17 +200,18 @@ def english(value):
     return ''
 
 
-def select_notices(prefix, items, state):
+def select_notices(prefix, items, state, *, start=START, end=END, limit=ARM_CAP):
     rows, rejected = [], Counter()
     for item in items[:PAGE_CAP]:
-        if len(rows) == ARM_CAP:
+        if len(rows) == limit:
             break
         nid, publication, procedure = (item.get(k) for k in ('notice-identifier', 'publication-number', 'procedure-identifier'))
         buyers = sorted({x.strip() for x in _strings(item.get('buyer-identifier')) if x.strip()})
         published = date_only(item.get('publication-date'))
         if (not all(isinstance(x, str) and re.fullmatch(r'[A-Za-z0-9-]{1,100}', x) for x in (nid, procedure))
-                or not isinstance(publication, str) or not re.fullmatch(r'\d{5,8}-2026', publication)
-                or not buyers or not published or not START <= published <= END
+                or not isinstance(publication, str) or not re.fullmatch(r'\d{5,8}-\d{4}', publication)
+                or not buyers or not published or not start <= published <= end
+                or publication[-4:] != published[:4]
                 or _strings(item.get('form-type')) != ['competition'] or _strings(item.get('notice-type')) != ['cn-standard']
                 or not any(c.startswith(prefix) for c in _strings(item.get('classification-cpv')))
                 or item.get('change-notice-version-identifier')):

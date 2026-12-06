@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from urllib.parse import parse_qs, urlsplit
 
 from src.source_spike.adapters.stackexchange_http import HttpResponse, HttpStackExchangeTransport, StackExchangeTransportFailure, StackExchangeTransportSuccess
 
@@ -25,6 +26,19 @@ def test_transport_builds_frozen_questions_query_and_parses_wrapper() -> None:
     assert "site=stackoverflow" in seen[0] and "sort=creation" in seen[0]
     assert "fromdate=" in seen[0] and "todate=" in seen[0] and "filter=%21frozen" in seen[0]
     assert result.page.quota_remaining == 9000
+
+
+def test_transport_sends_followup_keywords_to_advanced_search() -> None:
+    def execute(request, timeout):
+        url = urlsplit(request.full_url)
+        assert url.path == '/2.3/search/advanced'
+        query = parse_qs(url.query)
+        assert query['q'] == ['printable labels']
+        assert 'fromdate' in query and 'todate' in query
+        return HttpResponse(200, {}, wrapper())
+
+    result = HttpStackExchangeTransport(execute=execute).fetch_questions(**kwargs(), search='printable labels')
+    assert isinstance(result, StackExchangeTransportSuccess)
 
 
 def test_backoff_is_shared_across_sites_and_is_not_a_retry() -> None:

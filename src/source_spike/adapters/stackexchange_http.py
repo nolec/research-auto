@@ -80,7 +80,8 @@ class HttpStackExchangeTransport:
                         max_http_attempts: int, request_timeout_seconds: float,
                         max_total_elapsed_seconds: float, max_backoff_wait_seconds: float,
                         max_retries: int, base_backoff_seconds: float,
-                        max_backoff_seconds: float, tagged: str | None = None) -> StackExchangeTransportSuccess | StackExchangeTransportFailure:
+                        max_backoff_seconds: float, tagged: str | None = None,
+                        search: str | None = None) -> StackExchangeTransportSuccess | StackExchangeTransportFailure:
         started = self._monotonic()
         wait = max(0.0, self._next_questions_at - started)
         if wait > max_backoff_wait_seconds or wait >= max_total_elapsed_seconds:
@@ -91,9 +92,13 @@ class HttpStackExchangeTransport:
                  "sort": sort, "order": order, "fromdate": _epoch(published_after), "todate": _epoch(published_before)}
         if tagged is not None:
             query["tagged"] = tagged
+        endpoint = "questions"
+        if search is not None:
+            endpoint = "search/advanced"
+            query["q"] = search
         if self._key:
             query["key"] = self._key
-        request = Request(f"https://api.stackexchange.com/2.3/questions?{urlencode(query)}",
+        request = Request(f"https://api.stackexchange.com/2.3/{endpoint}?{urlencode(query)}",
                           headers={"Accept":"application/json", "Accept-Encoding":"gzip", "User-Agent":"research-auto/0.1.0"})
         response_bytes = 0
         events: list[Mapping[str, object]] = []
