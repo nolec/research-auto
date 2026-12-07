@@ -63,12 +63,16 @@ def model(multitask=False, separate=False, unsupported=False):
                 ]}
                 for row in items
             ]}
+        if stage == 'grouping-scope':
+            return {'document_id': stage, 'rows': [
+                {'id': row['id'], 'operation': row['description'], 'deliverable': None,
+                 'requirements': [], 'case_conditions': []} for row in items]}
         if stage == 'groups':
             by_source = {row['source_id']: row['id'] for row in reversed(items)}
             groups = [('EPUB TOC', [by_source['brief'], by_source['author']]), ('Paperback', [by_source['print']])]
             if separate:
                 groups = [('EPUB order', [by_source['brief']]), ('Author fix', [by_source['author']]), groups[-1]]
-            groups += [('Cover', [row['id']]) for row in items if row['description'] == 'Book cover']
+            groups += [('Cover', [row['id']]) for row in items if row['operation'] == 'Book cover']
             return {'document_id': stage, 'groups': [
                 {'name': name, 'members': members, 'delivery_mode': 'ONLINE_POSSIBLE', 'delivery_reason': 'Digital file'}
                 for name, members in groups

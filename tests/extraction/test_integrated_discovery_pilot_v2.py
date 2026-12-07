@@ -29,6 +29,61 @@ def test_followup_quote_is_accepted_only_for_literal_public_excerpt():
         pilot.decompose(rows, output, version=2)
 
 
+def test_v2_groups_comparable_outputs_without_losing_source_specific_evidence(tmp_path):
+    records = [
+        source('layout', 'user', 'Add a white outline around the combined InDesign silhouette.'),
+        source('vector', 'user', 'Outline the combined Inkscape silhouette after adding a rectangle.'),
+        source('paths', 'user', 'Convert the SVG objects to one editable path.'),
+    ]
+    outline = {'operation': 'Apply a stroke to the combined silhouette',
+               'deliverable': 'Exterior stroke without internal seams', 'requirements': []}
+    path = {'operation': 'Collapse SVG objects into one path',
+            'deliverable': 'One editable SVG path', 'requirements': ['Preserve editability']}
+
+    def call(stage, items, prompt, schema):
+        if stage == 'tasks':
+            return {'document_id': stage, 'records': [
+                {'source_id': row['id'], 'tasks': [{'description': row['summary'],
+                  'field': 'summary', 'evidence': row['summary']}]} for row in items]}
+        if stage == 'grouping-scope':
+            return {'document_id': stage, 'rows': [
+                {'id': 'task-001', **outline, 'case_conditions': ['InDesign', 'White stroke']},
+                {'id': 'task-002', **outline, 'case_conditions': ['Inkscape', 'Added rectangle']},
+                {'id': 'task-003', **path, 'case_conditions': []},
+            ]}
+        if stage == 'groups':
+            for item, expected in zip(items, (outline, outline, path), strict=True):
+                assert {key: item.get(key) for key in expected} == expected
+                assert not {'description', 'evidence', 'case_conditions'} & item.keys()
+            return {'document_id': stage, 'groups': [
+                {'name': 'Exterior stroke', 'members': ['task-001', 'task-002'],
+                 'delivery_mode': 'ONLINE_POSSIBLE', 'delivery_reason': 'Editable artwork'},
+                {'name': 'Single SVG path', 'members': ['task-003'],
+                 'delivery_mode': 'ONLINE_POSSIBLE', 'delivery_reason': 'Editable artwork'},
+            ]}
+        if stage == 'economics':
+            assert [row['task'] for row in items] == [row['summary'] for row in records]
+            return {'document_id': stage, 'rows': [{'document_id': row['id'], **{
+                key: {'state': 'unknown', 'quote': None, 'reference': None}
+                for key in economic.DIMENSIONS}} for row in items]}
+        assert stage == 'families'
+        return {'document_id': stage, 'families': [
+            {'name': row['name'], 'members': [row['id']], 'reason': 'Distinct artwork output'}
+            for row in items]}
+
+    root = tmp_path / 'v2'
+    result = pilot.execute(root, records, {}, call, version=2)
+    assert result['status'] == 'REPLAY_COMPLETE'
+    assert [[ref['source_id'] for ref in card['references']] for card in result['candidates']] == [
+        ['layout', 'vector'], ['paths'],
+    ]
+    assert [ref['task'] for ref in result['candidates'][0]['references']] == [
+        records[0]['summary'], records[1]['summary'],
+    ]
+    scope = json.loads((root / 'grouping-scope-01.json').read_text())
+    assert scope['output']['rows'][1]['case_conditions'] == ['Inkscape', 'Added rectangle']
+
+
 def test_v2_preserves_narrow_groups_recovers_paid_followup_and_links_alternatives(tmp_path):
     records = [source('a', 'buyer', 'Generate and name certificates.', budget={'low': 50, 'high': 100, 'currency': 'USD'}),
                source('b', 'user', 'I paid.', kind='public_excerpt', problem='I paid.',
@@ -45,8 +100,12 @@ def test_v2_preserves_narrow_groups_recovers_paid_followup_and_links_alternative
                 {'source_id': 'b', 'tasks': [{'description': '내보내기 실패', 'field': 'followup', 'evidence': 'Export still fails.'}]},
                 {'source_id': 'c', 'tasks': [{'description': '일괄 내보내기와 파일명', 'field': 'summary', 'evidence': 'Bulk export and file naming.'}]},
                 {'source_id': 'd', 'tasks': [{'description': '예약', 'field': 'summary', 'evidence': 'Calendar booking.'}]}]}
+        if stage == 'grouping-scope':
+            return {'document_id': stage, 'rows': [
+                {'id': row['id'], 'operation': row['description'], 'deliverable': None,
+                 'requirements': [], 'case_conditions': []} for row in items]}
         if stage == 'groups':
-            return {'document_id': stage, 'groups': [{'name': r['description'], 'members': [r['id']],
+            return {'document_id': stage, 'groups': [{'name': r['operation'], 'members': [r['id']],
                     'delivery_mode': 'ONLINE_POSSIBLE', 'delivery_reason': '디지털 작업'} for r in items]}
         if stage == 'economics':
             return {'document_id': stage, 'rows': [{'document_id': r['id'], **{
