@@ -70,3 +70,9 @@ python3 -m src.extraction.cross_source_discovery --input PACKET.json --out-dir N
 V2가 작업을 추출해 묶는다. 모든 발주 원문이 하나의 공통 작업을 뒷받침하면 발주 그룹을 먼저 통합한다. 같은 작업을 뒷받침하는 사용자 그룹을 연결하고, 판정에서 각 출처를 한 번씩 집계한다. 통합 후에도 사용자 출처가 서로 다른 발주 후보에 걸치면 해당 연결을 보류하고 사유를 저장한다. 원문 검토 기록은 후보 ID 없이 `reviewer`와 `evidence`로 전달할 수 있다. 한 출처가 여러 후보에 걸치거나 인용이 해당 작업과 맞지 않으면 그 기록의 적용을 보류한다. 판정에는 기존 기준을 사용한다.
 
 `result.json`은 발주와 사용자 사례가 함께 있는 후보 ID와 검토 근거 연결 결과를 보여 준다. `v2/`에는 분석 단계별 기록, `source-links.json`과 `linked-analysis.json`에는 연결 인용과 판정에 전달한 후보, `assessment.json`과 `review.md`에는 판정 결과가 저장된다. V2가 시간 초과로 중단되면 동일한 입력에 `--resume-from PREVIOUS_OUTPUT/v2`를 사용해 확인된 단계부터 다시 실행할 수 있다. V2 분석까지 완료했다면 `--v2-result PREVIOUS_OUTPUT/v2/result.json`으로 연결과 판정만 실행할 수 있다.
+
+## 국내 탐색과 시장 진입 결과의 경계
+
+`domestic_web_discovery`는 국내 검색 요청과 출처 관측을 정규화하고, `domestic_web_search_cli`는 색인 후보와 브라우저에서 확인한 원문을 구분해 기존 국내 V2 경로에 넘긴다. `cross_source_discovery --apply-checks`는 완료한 V2 분석과 인용을 재사용하고 후보별 검토 조건을 별도 출력에 적용한다.
+
+`market_gap_research`는 V2에 연결된 수요를 기준으로 제품·공급자·우회 방법을 대조한다. `market_entry_report`는 근거가 있는 시장의 개발·서비스 경로와 확인한 직접 수주 후보를 출력한다. 실행 명령과 자료 형식은 [국내 탐색 계획](superpowers/plans/2026-12-07-domestic-web-discovery.md) 및 [시장 공백·진입 계획](superpowers/plans/2026-12-07-market-gap-and-entry.md)에 있다.

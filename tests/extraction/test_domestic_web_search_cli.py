@@ -91,3 +91,23 @@ def test_assess_with_only_indexed_hits_does_not_call_v2(tmp_path, monkeypatch):
     result = json.loads((run_dir / "result.json").read_text())
     assert result["coverage_status"] == "NO_VERIFIED_ORIGINALS"
     assert result["status"] == "NO_SEED_SOURCES"
+
+
+def test_completed_native_search_records_queries_and_keeps_urls_as_leads(monkeypatch):
+    plan = build_search_plan(AS_OF)
+    events = [
+        {"type": "item.started", "item": {"type": "web_search", "action": {"type": "other"}}},
+        {"type": "item.completed", "item": {"type": "web_search", "query": "업무 처리 불편",
+                                           "action": {"type": "search", "query": "업무 처리 불편"}}},
+        {"type": "item.completed", "item": {"type": "agent_message",
+                                           "text": '{"results":[{"url":"https://example.org/post"}]}'}},
+    ]
+
+    def searched(command, **kwargs):
+        return CompletedProcess(command, 0, stdout="\n".join(map(json.dumps, events)), stderr="")
+
+    monkeypatch.setattr(cli.subprocess, "run", searched)
+    rows = cli.run_index_search(plan)
+    assert all(row["status"] == "COMPLETE" and row["search_queries"] == ["업무 처리 불편"] for row in rows)
+    assert all(row["hits"][0]["access"] == "EXCERPT" for row in rows)
+    assert all(row["search_url"] is None for row in rows)

@@ -33,6 +33,18 @@ python3 -m src.extraction.domestic_web_search_cli assess --run-dir NEW_OUTPUT \
 
 이미 검토한 국내 원문 묶음은 `python3 -m src.extraction.autonomous_discovery --market domestic --domestic-input REVIEWED_PACKET.json --out-dir NEW_OUTPUT`으로 분석할 수 있다.
 
+## 시장 공백과 진입 기회
+
+국내 실행의 교차 출처 결과(`v2-run/v2/`)에서 공급 조사 요청을 만든다. 검토 조건을 별도로 적용한 경우 `plan`에 `--reviewed-run CHECKED_OUTPUT`을 함께 지정할 수 있다.
+
+```sh
+python3 -m src.extraction.market_entry_report plan --v2-run V2_OUTPUT --out-dir NEW_REPORT
+python3 -m src.extraction.market_entry_report report --run-dir NEW_REPORT \
+  --observations SUPPLY_OBSERVATIONS.json --entry-reviews ENTRY_REVIEWS.json
+```
+
+공급 조사 범위, 확인된 공백과 다음 행동은 `market-gaps.json` 및 `entry-opportunities.md`에 기록한다. 사용자 또는 연결된 브라우저가 확인한 공급 원문과 시장·공고 검토 기록을 같은 검색 계획에 연결한다. 조사 근거가 부족한 시장에는 추가 검증 행동을 표시한다. [시장 공백과 진입 계획](docs/superpowers/plans/2026-12-07-market-gap-and-entry.md)
+
 ## 테스트
 
 새 체크아웃에서 `python3 -m pytest`로 기본 테스트를 실행한다. 이 테스트는 저장소에 포함된 입력과 실행 중 생성하는 합성 데이터를 사용한다.
