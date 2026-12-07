@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from hashlib import sha256
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from jsonschema import Draft202012Validator, ValidationError
 
@@ -428,9 +429,72 @@ def run(spec, root, *, call=None, resume_from=None, v2_result=None):
     return result
 
 
+def completed_run_inputs(run_root: Path) -> tuple[Path, Path, dict]:
+    result, _ = assessment._load(run_root / 'result.json')
+    report, _ = assessment._load(run_root / 'assessment.json')
+    if result['status'] != 'REVIEW_COMPLETE' or report['status'] != 'REVIEW_QUEUE':
+        raise ValueError('Expected a completed cross-source review')
+    intake = run_root / 'intake.json'
+    analysis = run_root / 'linked-analysis.json'
+    if not analysis.is_file():
+        analysis = run_root / 'v2' / 'result.json'
+    for name, path in (('intake', intake), ('analysis', analysis)):
+        if sha256(path.read_bytes()).hexdigest() != report['input_sha256'][name]:
+            raise ValueError(f'Completed run {name} hash mismatch')
+    return intake, analysis, report
+
+
+def apply_candidate_checks(run_root: Path, checks_path: Path, out_dir: Path) -> dict:
+    intake, analysis, before = completed_run_inputs(run_root)
+    checks, checks_hash = assessment._load(checks_path)
+    analysis_hash = before['input_sha256']['analysis']
+    reviewer = checks.get('reviewer')
+    by_candidate = checks.get('candidates')
+    candidate_ids = {row['id'] for row in before['candidates']}
+    allowed = {'counter', 'blocker', 'scope', 'online', 'solo', 'initial_cost_krw'}
+    if (checks.get('analysis_sha256') != analysis_hash
+            or not isinstance(reviewer, str) or not reviewer.strip()
+            or not isinstance(by_candidate, dict) or not by_candidate
+            or set(by_candidate) - candidate_ids
+            or any(not isinstance(row, dict) or not row or set(row) - allowed for row in by_candidate.values())):
+        raise ValueError('Invalid candidate checks or analysis binding')
+
+    original_reviews = {}
+    original_hash = before['input_sha256'].get('review')
+    source_reviewer = None
+    if original_hash:
+        source_review, source_hash = assessment._load(run_root / 'source-review.json')
+        if source_hash != original_hash or source_review['analysis_sha256'] != analysis_hash:
+            raise ValueError('Source review binding mismatch')
+        original_reviews = source_review['candidates']
+        source_reviewer = source_review['reviewer']
+    reviews = dict(original_reviews)
+    for candidate_id, fields in by_candidate.items():
+        previous = reviews.get(candidate_id, {'evidence': []})
+        reviews[candidate_id] = {**previous, 'checks': {**previous.get('checks', {}), **fields}}
+    review = {'analysis_sha256': analysis_hash, 'reviewer': reviewer.strip(), 'candidates': reviews}
+
+    with TemporaryDirectory(prefix='research-auto-candidate-checks-') as directory:
+        path = Path(directory) / 'review.json'
+        v2.cli._private_create(path, review)
+        judged = assessment.assess_run(intake, analysis, review_path=path)
+    out_dir.mkdir(mode=0o700, parents=True, exist_ok=False)
+    v2.cli._private_create(out_dir / 'review.json', review)
+    v2.cli._private_create(out_dir / 'review-provenance.json', {
+        'source_reviewer': source_reviewer, 'source_review_sha256': original_hash,
+        'checks_reviewer': reviewer.strip(), 'checks_sha256': checks_hash, 'analysis_sha256': analysis_hash,
+    })
+    v2.cli._private_create(out_dir / 'assessment.json', judged)
+    (out_dir / 'review.md').write_text(assessment.render(judged), encoding='utf-8')
+    return judged
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--input', type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument('--input', type=Path)
+    source.add_argument('--apply-checks', type=Path)
+    parser.add_argument('--checks', type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--out-dir', type=Path)
     mode.add_argument('--check', action='store_true')
@@ -440,6 +504,17 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if (args.resume_from or args.v2_result) and args.check:
         parser.error('A saved V2 run requires --out-dir')
+    if args.apply_checks is not None:
+        if args.checks is None or args.out_dir is None or args.resume_from or args.v2_result:
+            parser.error('--apply-checks requires --checks and --out-dir without V2 reuse options')
+        try:
+            result = apply_candidate_checks(args.apply_checks, args.checks, args.out_dir)
+        except (KeyError, OSError, TypeError, ValueError, ValidationError) as error:
+            parser.error(str(error))
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
+    if args.checks is not None:
+        parser.error('--checks requires --apply-checks')
     try:
         spec = json.loads(args.input.read_text(encoding='utf-8'))
         if args.check:

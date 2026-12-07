@@ -604,3 +604,78 @@ def test_posted_budget_cannot_ground_an_actual_payment_quote(tmp_path):
     assert outcome['stage'] == 'economics'
     assert outcome['reason'] == 'invalid economic evidence'
     assert not (tmp_path / 'run' / 'assessment.json').exists()
+
+
+def _completed_review_fixture(root):
+    from src.extraction.cross_source_discovery import _candidate_reviews, digest
+    from test_candidate_assessment import AS_OF, candidate, evidence, source
+
+    (root / "v2").mkdir(parents=True)
+    records = [source(index) for index in range(10)]
+    card = candidate(records)
+    checked = [evidence(row, "problem", row["summary"].split(".")[0]) for row in records]
+    for row in records[:2]:
+        checked += [evidence(row, "loss", "lost three hours"),
+                    evidence(row, "money", "paid for a reconciliation tool"),
+                    evidence(row, "solution_gap", "Tried a spreadsheet and failed")]
+    checked += [evidence(records[0], "alternative", "Tried a spreadsheet"),
+                evidence(records[0], "customer_channel", "Posted an open brief")]
+    reviews, _, _ = _candidate_reviews([card], checked)
+    intake = root / "intake.json"
+    intake.write_text(json.dumps({"documents": 10, "window": ["2026-08-26", AS_OF.isoformat()],
+                                 "records": records, "records_sha256": digest(records)}))
+    analysis = root / "v2/result.json"
+    analysis.write_text(json.dumps({"status": "REPLAY_COMPLETE", "documents": 10, "candidates": [card],
+                                    "intake_sha256": sha256(intake.read_bytes()).hexdigest()}))
+    analysis_hash = sha256(analysis.read_bytes()).hexdigest()
+    review_path = root / "source-review.json"
+    review_path.write_text(json.dumps({"analysis_sha256": analysis_hash, "reviewer": "source reviewer",
+                                       "candidates": reviews}))
+    before = candidate_assessment.assess_run(intake, analysis, review_path=review_path)
+    (root / "assessment.json").write_text(json.dumps(before))
+    (root / "result.json").write_text(json.dumps({"status": "REVIEW_COMPLETE"}))
+    checks = {"analysis_sha256": analysis_hash, "reviewer": "execution reviewer",
+              "candidates": {"g1": {"counter": "CLEAR", "blocker": "CLEAR", "scope": "Reconcile two CSV exports",
+                                    "online": True, "solo": True, "initial_cost_krw": 500_000}}}
+    return before["candidates"][0], checks
+
+
+def test_apply_candidate_checks_restores_review_with_same_evidence(tmp_path, monkeypatch):
+    from src.extraction import cross_source_discovery as cross
+
+    original = tmp_path / "previous"
+    before, checks = _completed_review_fixture(original)
+    path = tmp_path / "checks.json"
+    path.write_text(json.dumps(checks))
+    old_assessment = (original / "assessment.json").read_bytes()
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Applying a review must not invoke V2")
+
+    monkeypatch.setattr(cross.v2, "execute", unexpected)
+    output = tmp_path / "reviewed"
+    assert cross.main(["--apply-checks", str(original), "--checks", str(path), "--out-dir", str(output)]) == 0
+    after = json.loads((output / "assessment.json").read_text())["candidates"][0]
+    assert before["decision"] == "HOLD"
+    assert after["decision"] == "REVIEW"
+    assert after["reviewed_evidence"] == before["reviewed_evidence"]
+    assert after["execution"]["fit"] == "PASS"
+    custody = json.loads((output / "review-provenance.json").read_text())
+    assert custody["source_reviewer"] == "source reviewer"
+    assert custody["checks_reviewer"] == "execution reviewer"
+    assert (original / "assessment.json").read_bytes() == old_assessment
+
+
+@pytest.mark.parametrize("bad_field", ["analysis_sha256", "candidates"])
+def test_apply_candidate_checks_rejects_foreign_analysis_or_candidate(tmp_path, bad_field):
+    from src.extraction import cross_source_discovery as cross
+
+    original = tmp_path / "previous"
+    _, checks = _completed_review_fixture(original)
+    checks[bad_field] = "0" * 64 if bad_field == "analysis_sha256" else {"other": checks["candidates"]["g1"]}
+    path = tmp_path / "checks.json"
+    path.write_text(json.dumps(checks))
+    output = tmp_path / "reviewed"
+    with pytest.raises(ValueError, match="checks|candidate"):
+        cross.apply_candidate_checks(original, path, output)
+    assert not output.exists()
