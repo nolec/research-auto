@@ -60,8 +60,12 @@ def _verified_observation(row):
     if outcome == "RESIDUAL_NEED" and (
             not isinstance(row.get("remaining_outcome"), str) or not row["remaining_outcome"].strip()):
         raise ValueError("Residual need requires the remaining outcome")
+    key = row.get("alternative_key")
+    if outcome in ("PARTIAL_COVERAGE", "RESIDUAL_NEED") and (not isinstance(key, str) or not key.strip()):
+        raise ValueError("Partial coverage and residual need require the observed alternative key")
     names = ("purpose", "url", "quote", "scope_match", "outcome", "evidence_kind")
-    return {**{key: row[key] for key in names}, "remaining_outcome": row.get("remaining_outcome")}
+    return {**{field: row[field] for field in names}, "remaining_outcome": row.get("remaining_outcome"),
+            "alternative_key": key.strip().casefold() if isinstance(key, str) else None}
 
 
 def evaluate_market_gaps(requests: list[dict], observations: list[dict]) -> list[dict]:
@@ -90,7 +94,9 @@ def evaluate_market_gaps(requests: list[dict], observations: list[dict]) -> list
         sources = verified[market_id]
         same = [row for row in sources if row["scope_match"] == "SAME"]
         outcomes = {row["outcome"] for row in same}
-        residual = sorted({row["remaining_outcome"] for row in same if row["outcome"] == "RESIDUAL_NEED"})
+        residual = [row for row in same if row["outcome"] == "RESIDUAL_NEED"]
+        partial_keys = {row["alternative_key"] for row in same if row["outcome"] == "PARTIAL_COVERAGE"}
+        matched = [row for row in residual if row["alternative_key"] in partial_keys]
         covered = bool(outcomes & {"FULL_COVERAGE", "OBSERVED_RESOLUTION"})
         partial = "PARTIAL_COVERAGE" in outcomes
         independent = request["verified_independent_demand"]
@@ -104,6 +110,8 @@ def evaluate_market_gaps(requests: list[dict], observations: list[dict]) -> list
                 missing.append("PARTIAL_ALTERNATIVE_UNVERIFIED")
             if not residual:
                 missing.append("RESIDUAL_NEED_UNVERIFIED")
+            elif partial and not matched:
+                missing.append("RESIDUAL_ALTERNATIVE_UNBOUND")
         status = "UNKNOWN"
         if covered and not residual:
             status = "COVERED"
@@ -117,7 +125,9 @@ def evaluate_market_gaps(requests: list[dict], observations: list[dict]) -> list
             "supply_sources": sources,
             "supply_observations": seen[market_id],
             "unsearched_purposes": sorted(set(purposes) - {row["purpose"] for row in seen[market_id]}),
-            "unserved_outcome": " / ".join(residual) if residual else None,
+            "unserved_outcome": " / ".join(sorted({
+                row["remaining_outcome"] for row in (matched if status == "GAP_CANDIDATE" else residual)
+            })) or None,
             "missing_evidence": missing,
         })
     return reports

@@ -25,6 +25,7 @@ def supply(requests, result, *, match="SAME", state="VERIFIED", kind="OFFER", ke
         "market_id": requests[0]["market_id"], "purpose": purpose, "state": state,
         "url": f"https://example.org/{key}", "quote": "이 도구는 주문별 차이만 표시합니다.",
         "scope_match": match, "outcome": result, "evidence_kind": kind,
+        "alternative_key": "tested-tool",
         "remaining_outcome": "정산 유형별 오류 분류" if result == "RESIDUAL_NEED" else None,
     }
 
@@ -73,3 +74,14 @@ def test_market_gap_requires_same_scope_and_residual_evidence():
     weak_report, = research.evaluate_market_gaps(weak, [partial, residual])
     assert weak_report["status"] == "UNKNOWN"
     assert "INDEPENDENT_DEMAND_UNVERIFIED" in weak_report["missing_evidence"]
+
+
+def test_gap_does_not_combine_unrelated_alternatives():
+    requests = market_requests()
+    alternative = supply(requests, "PARTIAL_COVERAGE")
+    residual = supply(requests, "RESIDUAL_NEED", kind="USAGE_REPORT", purpose="WORKAROUND", key="user")
+    alternative["alternative_key"] = "tool-a"
+    residual["alternative_key"] = "tool-b"
+    [report] = research.evaluate_market_gaps(requests, [alternative, residual])
+    assert report["status"] == "UNKNOWN"
+    assert "RESIDUAL_ALTERNATIVE_UNBOUND" in report["missing_evidence"]
