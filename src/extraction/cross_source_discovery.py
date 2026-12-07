@@ -166,6 +166,12 @@ def prepare(spec):
         record.update(source=url[0], published_date=row.get('published_date'), context=context, kind='archived_summary')
         if followup is not None:
             record.update(kind='public_excerpt', problem=summary, followup=followup)
+        if 'posted_budget' in row:
+            budget = row['posted_budget']
+            if (row['role'] != 'buyer' or not isinstance(budget, str) or not budget.strip()
+                    or len(budget.splitlines()) != 1 or len(budget.split()) > 25):
+                raise ValueError('Posted budget requires a short buyer-source excerpt')
+            record['posted_budget'] = budget.strip()
         records[source_id] = record
         seen_urls.add(url)
     assessment._reviewed_evidence({'evidence': evidence}, records)

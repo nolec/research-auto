@@ -548,3 +548,59 @@ def test_prepare_keeps_four_distinct_domestic_originals():
             for index, url in enumerate(urls)]
     _, prepared, _, _ = prepare({"as_of": "2026-12-07", "records": rows})
     assert [row["url"] for row in prepared] == urls
+
+
+@pytest.mark.parametrize('multitask', [False, True])
+def test_posted_budget_reaches_economics_without_becoming_payment(tmp_path, multitask):
+    from src.extraction import cross_source_discovery
+
+    spec = packet()
+    spec['records'][0].update(
+        summary='Convert Word to Kindle EPUB with a clickable TOC. Budget $30.',
+        posted_budget='$30–50 USD',
+    )
+    original_call = model(multitask=multitask)
+
+    def call(stage, items, prompt, schema):
+        if stage == 'economics':
+            supplied = [item['posted_budget'] for item in items if 'posted_budget' in item]
+            assert supplied == ([] if multitask else ['$30–50 USD'])
+        return original_call(stage, items, prompt, schema)
+
+    outcome = cross_source_discovery.run(spec, tmp_path / 'run', call=call)
+    assert outcome['status'] == 'REVIEW_COMPLETE'
+    assessment = json.loads((tmp_path / 'run' / 'assessment.json').read_text())
+    refs = [
+        ref for candidate in assessment['candidates'] for ref in candidate['references']
+        if ref['source_id'] == 'brief'
+    ]
+    assert len(refs) == (2 if multitask else 1)
+    for ref in refs:
+        signals = ref['economic_signals']
+        assert signals['actual_payment']['state'] == 'unknown'
+        assert signals['budget_or_willingness_to_pay']['state'] == ('unknown' if multitask else 'yes')
+        if not multitask:
+            assert signals['budget_or_willingness_to_pay']['quote'] == '$30–50 USD'
+
+
+
+def test_posted_budget_cannot_ground_an_actual_payment_quote(tmp_path):
+    from src.extraction import cross_source_discovery
+
+    spec = packet()
+    spec['records'][0]['posted_budget'] = '$30–50 USD'
+    original_call = model()
+
+    def call(stage, items, prompt, schema):
+        output = original_call(stage, items, prompt, schema)
+        if stage == 'economics':
+            task_id = next(item['id'] for item in items if 'posted_budget' in item)
+            target = next(row for row in output['rows'] if row['document_id'] == task_id)
+            target['actual_payment'] = {'state': 'yes', 'quote': '$30–50 USD', 'reference': None}
+        return output
+
+    outcome = cross_source_discovery.run(spec, tmp_path / 'run', call=call)
+    assert outcome['status'] == 'INCOMPLETE'
+    assert outcome['stage'] == 'economics'
+    assert outcome['reason'] == 'invalid economic evidence'
+    assert not (tmp_path / 'run' / 'assessment.json').exists()

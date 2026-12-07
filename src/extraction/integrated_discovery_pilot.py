@@ -75,6 +75,12 @@ quotes (max 25 words). Each signal must be explicitly attributable to the partic
 task, not another task in the record; if attribution is unclear choose unknown.
 No structured references are supplied. Budget amounts outside the excerpt are not input.
 Archived summaries are not proof of independently verified payment or buyer identity.'''
+POSTED_BUDGET_PROMPT = ECONOMIC_PROMPT.replace(
+    'Budget amounts outside the excerpt are not input.',
+    'An optional posted_budget field is literal listing evidence for budget_or_willingness_to_pay only. '
+    'When provided, quote that entire field for budget_or_willingness_to_pay. '
+    'Use excerpt alone for every other signal. A posted budget cannot establish payment or award.',
+)
 
 TASK_PROMPT_V2 = TASK_PROMPT.replace(
     'Cite only exact substrings of summary.',
@@ -258,8 +264,16 @@ def _economic_projection(items, rows):
     output = {}
     for row in rows:
         key = row['document_id']
-        normalized = economic.normalize({'document_id': key, 'excerpt': by_id[key]['excerpt'],
+        item = by_id[key]
+        posted_budget = item.get('posted_budget')
+        budget_signal = 'budget_or_willingness_to_pay'
+        if posted_budget is not None:
+            # A source-bound listing budget is evidence only for this dimension.
+            row = {**row, budget_signal: {'state': 'unknown', 'quote': None, 'reference': None}}
+        normalized = economic.normalize({'document_id': key, 'excerpt': item['excerpt'],
                                          'references': {}, 'form_type': None}, row)
+        if posted_budget is not None:
+            normalized[budget_signal] = {'state': 'yes', 'quote': posted_budget, 'reference': None}
         if any(normalized[s]['state'] == 'invalid' or len((normalized[s].get('quote') or '').split()) > 25
                for s in economic.DIMENSIONS):
             raise ValueError('invalid economic evidence')
@@ -532,14 +546,25 @@ def execute(root, records, receipt, call, *, version=1, resume_from=None):
                 group['id'] = f'group-{i:03d}'
         print(f'2/{steps} groups: {len(groups)}', flush=True)
         stage = 'economics'
-        items = [{'id': a['id'], 'task': a['description'], 'role': a['role'], 'kind': a['kind'],
-                  'excerpt': by_id[a['source_id']]['summary'] + ('\n' + by_id[a['source_id']]['followup']
-                            if 'followup' in by_id[a['source_id']] else '')}
-                 for a in atoms if a['role'] != 'alternative']
+        source_task_counts = Counter(atom['source_id'] for atom in atoms)
+        items = []
+        for atom in atoms:
+            record = by_id[atom['source_id']]
+            if record['role'] == 'alternative':
+                continue
+            excerpt = record['summary']
+            if 'followup' in record:
+                excerpt += '\n' + record['followup']
+            item = {'id': atom['id'], 'task': atom['description'], 'role': atom['role'],
+                    'kind': atom['kind'], 'excerpt': excerpt}
+            if version == 2 and source_task_counts[record['id']] == 1 and 'posted_budget' in record:
+                item['posted_budget'] = record['posted_budget']
+            items.append(item)
         economics = {}
         for start in range(0, len(items), 12):
             batch = items[start:start + 12]
-            raw = request(stage, batch, ECONOMIC_PROMPT, ECONOMIC_SCHEMA, f'-{start // 12 + 1:02d}')
+            prompt = POSTED_BUDGET_PROMPT if any('posted_budget' in item for item in batch) else ECONOMIC_PROMPT
+            raw = request(stage, batch, prompt, ECONOMIC_SCHEMA, f'-{start // 12 + 1:02d}')
             economics.update(_economic_projection(batch, raw['rows']))
         print(f'3/{steps} economics: {len(economics)} tasks', flush=True)
         stage = 'gaps'
