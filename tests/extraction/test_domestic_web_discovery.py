@@ -1,0 +1,53 @@
+from datetime import date
+
+import pytest
+
+from src.extraction import domestic_web_discovery as discovery
+
+
+AS_OF = date(2026, 12, 7)
+CAFE = "https://search.naver.com/search.naver?ssc=tab.cafe.all&query=필요"
+KIN = "https://search.naver.com/search.naver?where=kin&query=필요"
+
+
+def observation(request_id, url, hits, *, method="DIRECT_BROWSER", status="COMPLETE"):
+    return {"request_id": request_id, "method": method, "search_url": url,
+            "status": status, "hits": hits}
+
+
+def hit(key, *, access="ORIGINAL", published="2026-11-24", url=None):
+    return {"id": key, "url": url or f"https://cafe.naver.com/example/{key}", "role": "user",
+            "published_date": published, "summary": "업무 기록을 한 곳에 모으고 싶어요.", "access": access}
+
+
+def test_topic_free_plan_spans_surfaces_and_need_signals():
+    plan = discovery.build_search_plan(AS_OF)
+    assert {request["surface"] for request in plan["requests"]} == {
+        "WEB", "NAVER_CAFE", "NAVER_KIN", "APP_REVIEW", "CONTRACT",
+    }
+    assert plan["window"] == ["2026-09-09", "2026-12-07"]
+    assert len({request["id"] for request in plan["requests"]}) == len(plan["requests"])
+    for signal in ("불편", "필요", "어떻게", "대신", "외주"):
+        assert any(signal in request["query"] for request in plan["requests"])
+    assert discovery.build_search_plan(AS_OF, 120)["window"] == ["2026-08-10", "2026-12-07"]
+
+
+def test_observations_do_not_upgrade_indexes_or_unknown_dates():
+    plan = discovery.build_search_plan(AS_OF)
+    original = hit("verified-original")
+    packet, coverage = discovery.prepare_observations(plan, [
+        observation("naver-cafe", "https://example.org/search", [hit("indexed")], method="WEB_INDEX"),
+        observation("naver-kin", KIN, [original, hit("undated", published=None),
+                    hit("old", published="2026-09-08"), hit("blocked", access="BLOCKED")]),
+        observation("web-need", "https://example.org/search", [{**original, "id": "alias"}]),
+    ])
+    assert [row["id"] for row in packet["records"]] == ["verified-original"]
+    assert packet["records"][0]["market"] == "domestic"
+    assert coverage["requests"]["naver-cafe"]["method"] == "WEB_INDEX"
+    assert coverage["requests"]["naver-cafe"]["status"] == "INCOMPLETE"
+    assert coverage["requests"]["web-need"]["hits"][0]["reason"] == "DUPLICATE"
+    assert [row["reason"] for row in coverage["requests"]["naver-kin"]["hits"]] == [
+        None, "DATE_UNKNOWN", "OUT_OF_WINDOW", "ACCESS_BLOCKED",
+    ]
+    with pytest.raises(ValueError, match="Unknown search request"):
+        discovery.prepare_observations(plan, [observation("not-planned", CAFE, [])])

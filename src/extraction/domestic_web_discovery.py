@@ -1,0 +1,124 @@
+"""Define topic-free Korean search requests and prepare verified source packets."""
+
+from datetime import date, timedelta
+from urllib.parse import parse_qs, urlsplit
+
+from src.source_spike.fresh_integrated_discovery import canonical, digest
+
+
+_SEARCHES = (
+    ("web-need", "WEB", '"있으면 좋겠어요" "필요" 커뮤니티', "필요한 기능과 서비스"),
+    ("web-how", "WEB", '"어떻게 해결" "직접" 커뮤니티 질문', "해결 방법과 직접 시도"),
+    ("web-workaround", "WEB", '"대신 쓰고" "매번" 사용자 후기', "우회 방법과 남은 일"),
+    ("naver-cafe", "NAVER_CAFE", '매번 불편 어떻게 관리하세요', "구체적인 질문과 불편"),
+    ("naver-kin", "NAVER_KIN", '어떻게 하는 방법 필요한 기능', "하고 싶은 일과 해결 질문"),
+    ("app-review", "APP_REVIEW", '앱 리뷰 기능 있으면 좋겠어요 한국', "앱 사용자 요구"),
+    ("contract", "CONTRACT", '외주 의뢰 구현 기능 자동화 프로젝트', "유료 발주 요청"),
+)
+_NAVER_SURFACES = {"NAVER_CAFE": ("tab.cafe.", "article"), "NAVER_KIN": ("tab.kin.", "kin")}
+
+
+def build_search_plan(as_of: date, lookback_days: int = 90) -> dict:
+    if type(lookback_days) is not int or lookback_days < 1:
+        raise ValueError("lookback_days must be a positive integer")
+    start = as_of - timedelta(days=lookback_days - 1)
+    return {
+        "as_of": as_of.isoformat(),
+        "window": [start.isoformat(), as_of.isoformat()],
+        "requests": [{"id": key, "surface": surface, "query": query, "purpose": purpose}
+                     for key, surface, query, purpose in _SEARCHES],
+    }
+
+
+def _direct_surface(surface, method, url):
+    if method != "DIRECT_BROWSER":
+        return False
+    if surface not in _NAVER_SURFACES:
+        return True
+    parsed = urlsplit(url)
+    if parsed.hostname != "search.naver.com" or parsed.path != "/search.naver":
+        return False
+    query = parse_qs(parsed.query)
+    prefix, tab = _NAVER_SURFACES[surface]
+    return (query.get("ssc", [""])[0].startswith(prefix)
+            or query.get("where", [""])[0] == tab)
+
+
+def _record(hit, direct, complete, start, end):
+    key = hit.get("id")
+    url = hit.get("url")
+    access = hit.get("access")
+    identifier = canonical(url)
+    if (not isinstance(key, str) or not key.strip() or identifier is None
+            or access not in ("ORIGINAL", "EXCERPT", "BLOCKED")):
+        raise ValueError("Search hit requires a stable ID, HTTPS URL, and access status")
+    report = {"id": key, "url": url, "access": access, "reason": None}
+    if access == "BLOCKED":
+        report["reason"] = "ACCESS_BLOCKED"
+    elif not complete or not direct or access != "ORIGINAL":
+        report["access"] = "EXCERPT"
+        report["reason"] = "ORIGINAL_UNVERIFIED"
+    else:
+        summary = hit.get("summary")
+        role = hit.get("role")
+        published = hit.get("published_date")
+        if role not in ("buyer", "user", "alternative") or not isinstance(summary, str) or not summary.strip():
+            raise ValueError("Verified original requires a supported role and source text")
+        if published is None and role != "alternative":
+            report["reason"] = "DATE_UNKNOWN"
+        elif published is not None and not start <= date.fromisoformat(published) <= end:
+            report["reason"] = "OUT_OF_WINDOW"
+        else:
+            record = {"id": key, "url": url, "role": role, "summary": summary,
+                      "published_date": published, "market": "domestic"}
+            for field in ("posted_budget", "context", "followup"):
+                if field in hit:
+                    record[field] = hit[field]
+            return report, identifier, record
+    return report, identifier, None
+
+
+def prepare_observations(plan: dict, observations: list[dict]) -> tuple[dict, dict]:
+    if not isinstance(observations, list):
+        raise ValueError("Expected a list of search observations")
+    start, end = map(date.fromisoformat, plan["window"])
+    requests = {row["id"]: row for row in plan["requests"]}
+    reports = {}
+    records, by_url = {}, {}
+    for observation in observations:
+        key = observation["request_id"]
+        if key not in requests:
+            raise ValueError(f"Unknown search request: {key}")
+        request = requests[key]
+        method, status, url = (observation[name] for name in ("method", "status", "search_url"))
+        hits = observation["hits"]
+        if (method not in ("WEB_INDEX", "DIRECT_BROWSER") or status not in ("COMPLETE", "BLOCKED", "FAILED")
+                or canonical(url) is None or not isinstance(hits, list)):
+            raise ValueError("Invalid search observation")
+        direct = _direct_surface(request["surface"], method, url)
+        attempt_status = status
+        if status == "COMPLETE" and request["surface"] in _NAVER_SURFACES and not direct:
+            attempt_status = "INCOMPLETE"
+        report = reports.setdefault(key, {**request, "method": method, "status": attempt_status,
+                                          "attempts": [], "hits": [], "accepted_source_ids": []})
+        report["attempts"].append({"method": method, "status": attempt_status, "search_url": url})
+        if attempt_status == "COMPLETE":
+            report.update(method=method, status=attempt_status)
+        for hit in hits:
+            item, url_identity, record = _record(hit, direct, status == "COMPLETE", start, end)
+            report["hits"].append(item)
+            if record is None:
+                continue
+            if record["id"] in records and canonical(records[record["id"]]["url"]) != url_identity:
+                raise ValueError(f"Search hit ID refers to different originals: {record['id']}")
+            if url_identity in by_url:
+                item.update(reason="DUPLICATE", accepted_source_id=by_url[url_identity])
+                continue
+            records[record["id"]] = record
+            by_url[url_identity] = record["id"]
+            report["accepted_source_ids"].append(record["id"])
+    return (
+        {"as_of": plan["as_of"], "records": list(records.values())},
+        {"plan_sha256": digest(plan), "window": plan["window"], "requests": reports,
+         "unexecuted_request_ids": sorted(requests.keys() - reports.keys())},
+    )
