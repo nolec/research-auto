@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from jsonschema import Draft202012Validator, ValidationError
 
 from src.extraction import cross_source_discovery as cross
+from src.extraction import domestic_discovery
 from src.source_spike import fresh_integrated_discovery as fresh
 
 
@@ -170,8 +171,20 @@ def main(argv=None):
     parser.add_argument('--as-of', type=date.fromisoformat,
                         default=datetime.now(ZoneInfo('Asia/Seoul')).date())
     parser.add_argument('--out-dir', type=Path, required=True)
+    parser.add_argument('--market', choices=('domestic', 'overseas'), default='overseas')
+    parser.add_argument('--domestic-input', type=Path, help='Reviewed Korean-market V2 source packet')
     args = parser.parse_args(argv)
-    result = run(args.as_of, args.out_dir, se=fresh.HttpStackExchangeTransport(), ted=fresh.HttpTedTransport())
+    if args.market == 'domestic':
+        if args.domestic_input is None:
+            parser.error('A domestic run requires --domestic-input')
+        try:
+            result = domestic_discovery.run(args.as_of, args.out_dir, args.domestic_input)
+        except (ValueError, OSError, ValidationError) as error:
+            parser.error(str(error))
+    else:
+        if args.domestic_input is not None:
+            parser.error('--domestic-input requires --market domestic')
+        result = run(args.as_of, args.out_dir, se=fresh.HttpStackExchangeTransport(), ted=fresh.HttpTedTransport())
     print(json.dumps(result, ensure_ascii=False))
     return 0 if result['status'] == 'REVIEW_COMPLETE' else 1
 

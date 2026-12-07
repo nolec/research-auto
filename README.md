@@ -20,6 +20,19 @@
 
 수요 탐색 엔진, 납품용 서비스, 독립 실험의 코드 경계와 실행 명령은 [프로젝트 구조](docs/project-structure.md)를 참고한다. 기존 검증 기록의 경로·해시를 유지하기 위해 엔진 패키지는 이동하지 않으며, 납품용 구현만 `src/services/`로 분리했다.
 
+## 국내 웹에서 주제 없이 탐색
+
+```sh
+python3 -m src.extraction.domestic_web_search_cli plan --out-dir NEW_OUTPUT
+python3 -m src.extraction.domestic_web_search_cli web --run-dir NEW_OUTPUT
+python3 -m src.extraction.domestic_web_search_cli assess --run-dir NEW_OUTPUT \
+  --observations NEW_OUTPUT/web-observations.json --observations VERIFIED_BROWSER.json
+```
+
+웹 색인 결과와 연결된 브라우저에서 직접 확인한 원문을 구분한다. 네이버 카페·지식iN 직접 검색과 본문 확인은 연결된 Chrome에서 수행하고, 같은 검색 계획의 SHA-256에 연결된 관측을 인계한다. 관측 구조와 확인 기준은 [국내 탐색 계획](docs/superpowers/plans/2026-12-07-domestic-web-discovery.md)에 있다. 확인한 원문만 국내 V2에 들어가며, 조회 범위와 실패는 `coverage.json`에 남는다.
+
+이미 검토한 국내 원문 묶음은 `python3 -m src.extraction.autonomous_discovery --market domestic --domestic-input REVIEWED_PACKET.json --out-dir NEW_OUTPUT`으로 분석할 수 있다.
+
 ## 테스트
 
 새 체크아웃에서 `python3 -m pytest`로 기본 테스트를 실행한다. 이 테스트는 저장소에 포함된 입력과 실행 중 생성하는 합성 데이터를 사용한다.

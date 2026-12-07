@@ -93,7 +93,8 @@ def prepare_observations(plan: dict, observations: list[dict]) -> tuple[dict, di
         method, status, url = (observation[name] for name in ("method", "status", "search_url"))
         hits = observation["hits"]
         if (method not in ("WEB_INDEX", "DIRECT_BROWSER") or status not in ("COMPLETE", "BLOCKED", "FAILED")
-                or canonical(url) is None or not isinstance(hits, list)):
+                or (url is not None or method == "DIRECT_BROWSER") and canonical(url) is None
+                or not isinstance(hits, list)):
             raise ValueError("Invalid search observation")
         direct = _direct_surface(request["surface"], method, url)
         attempt_status = status
@@ -101,7 +102,11 @@ def prepare_observations(plan: dict, observations: list[dict]) -> tuple[dict, di
             attempt_status = "INCOMPLETE"
         report = reports.setdefault(key, {**request, "method": method, "status": attempt_status,
                                           "attempts": [], "hits": [], "accepted_source_ids": []})
-        report["attempts"].append({"method": method, "status": attempt_status, "search_url": url})
+        receipt = {"method": method, "status": attempt_status, "search_url": url}
+        for field in ("search_queries", "reason"):
+            if field in observation:
+                receipt[field] = observation[field]
+        report["attempts"].append(receipt)
         if attempt_status == "COMPLETE":
             report.update(method=method, status=attempt_status)
         for hit in hits:
