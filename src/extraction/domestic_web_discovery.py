@@ -1,8 +1,10 @@
 """Define topic-free Korean search requests and prepare verified source packets."""
 
+from collections import defaultdict
 from datetime import date, timedelta
 from urllib.parse import parse_qs, urlsplit
 
+from src.extraction.domestic_discovery import market_status
 from src.source_spike.fresh_integrated_discovery import canonical, digest
 
 
@@ -31,7 +33,7 @@ def build_search_plan(as_of: date, lookback_days: int = 90) -> dict:
 
 
 def _direct_surface(surface, method, url):
-    if method != "DIRECT_BROWSER":
+    if method != "DIRECT_BROWSER" or url is None:
         return False
     if surface not in _NAVER_SURFACES:
         return True
@@ -59,6 +61,10 @@ def _record(hit, direct, complete, start, end):
         report["access"] = "EXCERPT"
         report["reason"] = "ORIGINAL_UNVERIFIED"
     else:
+        market = market_status(identifier[0], hit.get("market"))
+        if market != "DOMESTIC":
+            report["reason"] = "OUTSIDE_DOMESTIC_MARKET" if market == "OVERSEAS" else "MARKET_NOT_CONFIRMED"
+            return report, identifier, None
         summary = hit.get("summary")
         role = hit.get("role")
         published = hit.get("published_date")
@@ -85,6 +91,10 @@ def prepare_observations(plan: dict, observations: list[dict]) -> tuple[dict, di
     requests = {row["id"]: row for row in plan["requests"]}
     reports = {}
     records, by_url = {}, {}
+    indexed = defaultdict(set)
+    for observation in observations:
+        if observation.get("method") == "WEB_INDEX" and observation.get("status") == "COMPLETE":
+            indexed[observation["request_id"]].update(canonical(hit.get("url")) for hit in observation["hits"])
     for observation in observations:
         key = observation["request_id"]
         if key not in requests:
@@ -93,12 +103,15 @@ def prepare_observations(plan: dict, observations: list[dict]) -> tuple[dict, di
         method, status, url = (observation[name] for name in ("method", "status", "search_url"))
         hits = observation["hits"]
         if (method not in ("WEB_INDEX", "DIRECT_BROWSER") or status not in ("COMPLETE", "BLOCKED", "FAILED")
-                or (url is not None or method == "DIRECT_BROWSER") and canonical(url) is None
+                or url is not None and canonical(url) is None
                 or not isinstance(hits, list)):
             raise ValueError("Invalid search observation")
         direct = _direct_surface(request["surface"], method, url)
+        open_from_index = (method == "DIRECT_BROWSER" and url is None
+                           and request["surface"] not in _NAVER_SURFACES)
         attempt_status = status
-        if status == "COMPLETE" and request["surface"] in _NAVER_SURFACES and not direct:
+        if status == "COMPLETE" and not direct and (
+                request["surface"] in _NAVER_SURFACES or open_from_index):
             attempt_status = "INCOMPLETE"
         report = reports.setdefault(key, {**request, "method": method, "status": attempt_status,
                                           "attempts": [], "hits": [], "accepted_source_ids": []})
@@ -110,7 +123,8 @@ def prepare_observations(plan: dict, observations: list[dict]) -> tuple[dict, di
         if attempt_status == "COMPLETE":
             report.update(method=method, status=attempt_status)
         for hit in hits:
-            item, url_identity, record = _record(hit, direct, status == "COMPLETE", start, end)
+            reopened = open_from_index and canonical(hit.get("url")) in indexed[key]
+            item, url_identity, record = _record(hit, direct or reopened, status == "COMPLETE", start, end)
             report["hits"].append(item)
             if record is None:
                 continue

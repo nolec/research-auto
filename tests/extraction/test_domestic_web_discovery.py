@@ -51,3 +51,30 @@ def test_observations_do_not_upgrade_indexes_or_unknown_dates():
     ]
     with pytest.raises(ValueError, match="Unknown search request"):
         discovery.prepare_observations(plan, [observation("not-planned", CAFE, [])])
+
+
+def test_foreign_and_unclassified_market_sources_are_not_relabelled():
+    plan = discovery.build_search_plan(AS_OF)
+    hits = [
+        {**hit("uk", url="https://www.reddit.com/r/AskUK/comments/123/"), "market": "overseas"},
+        hit("unknown", url="https://example.org/post"),
+        {**hit("kr", url="https://play.google.com/store/apps/details?id=kr.example"), "market": "domestic"},
+    ]
+    packet, coverage = discovery.prepare_observations(plan, [
+        observation("web-need", "https://example.org/search", hits),
+    ])
+    assert [row["id"] for row in packet["records"]] == ["kr"]
+    assert [row["reason"] for row in coverage["requests"]["web-need"]["hits"]] == [
+        "OUTSIDE_DOMESTIC_MARKET", "MARKET_NOT_CONFIRMED", None,
+    ]
+
+
+def test_domain_original_opened_from_index_requires_same_request_hit():
+    plan = discovery.build_search_plan(AS_OF)
+    confirmed = hit("opened", url="https://www.fmkorea.com/22")
+    packet, coverage = discovery.prepare_observations(plan, [
+        observation("web-how", None, [{**confirmed, "access": "EXCERPT"}], method="WEB_INDEX"),
+        observation("web-how", None, [confirmed, hit("unseen", url="https://www.fmkorea.com/23")]),
+    ])
+    assert [row["id"] for row in packet["records"]] == ["opened"]
+    assert coverage["requests"]["web-how"]["hits"][-1]["reason"] == "ORIGINAL_UNVERIFIED"

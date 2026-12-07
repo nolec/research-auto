@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 from jsonschema import ValidationError
 
-from src.extraction import domestic_discovery
+from src.extraction import cross_source_discovery, domestic_discovery
 from src.extraction.codex_cli_development_v2 import MODEL
 from src.extraction.codex_cli_diagnostic import _private_create
 from src.extraction.domestic_web_discovery import build_search_plan, prepare_observations
@@ -94,7 +94,7 @@ def _load(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _assess(root, plan, observation_files):
+def _assess(root, plan, observation_files, review_path):
     for path in (root / "coverage.json", root / "reviewed-packet.json", root / "v2-run", root / "result.json"):
         if path.exists():
             raise ValueError("Use a new run directory for a new assessment")
@@ -105,6 +105,13 @@ def _assess(root, plan, observation_files):
             raise ValueError("Observations must bind to the current search plan")
         observations.extend(capture["observations"])
     packet, coverage = prepare_observations(plan, observations)
+    if review_path is not None:
+        review = _load(review_path)
+        if review.get("plan_sha256") != digest(plan):
+            raise ValueError("Source review must bind to the current search plan")
+        packet.update(reviewer=review["reviewer"], evidence=review["evidence"])
+    if packet["records"] or review_path is not None:
+        cross_source_discovery.prepare(packet)
     _private_create(root / "coverage.json", coverage)
     if not packet["records"]:
         result = {"coverage_status": "NO_VERIFIED_ORIGINALS", "status": "NO_SEED_SOURCES"}
@@ -134,6 +141,7 @@ def main(argv=None):
     assess = commands.add_parser("assess")
     assess.add_argument("--run-dir", type=Path, required=True)
     assess.add_argument("--observations", type=Path, action="append", required=True)
+    assess.add_argument("--source-review", type=Path, help="Plan-bound reviewed evidence for the verified originals")
     args = parser.parse_args(argv)
     try:
         if args.command == "plan":
@@ -149,7 +157,7 @@ def main(argv=None):
             rows = run_index_search(plan)
             _private_create(output, {"plan_sha256": digest(plan), "observations": rows})
             return 0 if any(row["status"] == "COMPLETE" for row in rows) else 1
-        result = _assess(args.run_dir, plan, args.observations)
+        result = _assess(args.run_dir, plan, args.observations, args.source_review)
     except (KeyError, OSError, TypeError, ValueError, ValidationError) as error:
         parser.error(str(error))
     print(json.dumps(result, ensure_ascii=False))

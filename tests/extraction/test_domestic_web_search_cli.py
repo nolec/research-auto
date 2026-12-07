@@ -1,6 +1,5 @@
 from datetime import date
 import json
-from pathlib import Path
 from subprocess import CompletedProcess
 
 from src.extraction import domestic_web_search_cli as cli
@@ -111,3 +110,53 @@ def test_completed_native_search_records_queries_and_keeps_urls_as_leads(monkeyp
     assert all(row["status"] == "COMPLETE" and row["search_queries"] == ["업무 처리 불편"] for row in rows)
     assert all(row["hits"][0]["access"] == "EXCERPT" for row in rows)
     assert all(row["search_url"] is None for row in rows)
+
+
+def test_reviewed_browser_sources_reach_market_gap(tmp_path, monkeypatch):
+    from src.extraction import cross_source_discovery, market_gap_research
+    from test_candidate_assessment import candidate, evidence
+
+    run_dir = tmp_path / "run"
+    cli.main(["plan", "--as-of", AS_OF.isoformat(), "--out-dir", str(run_dir)])
+    plan = json.loads((run_dir / "search-plan.json").read_text())
+    hits = [{"id": f"user-{idx}", "url": f"https://cafe.naver.com/market/{idx}", "role": "user",
+             "published_date": "2026-11-24", "summary": f"기존 도구에서 정산 오류를 분류할 수 없습니다. 사례 {idx}",
+             "access": "ORIGINAL"} for idx in (1, 2)]
+    observed = tmp_path / "browser.json"
+    observed.write_text(json.dumps({"plan_sha256": digest(plan), "observations": [
+        {"request_id": "naver-cafe", "method": "DIRECT_BROWSER", "status": "COMPLETE",
+         "search_url": "https://search.naver.com/search.naver?ssc=tab.cafe.all", "hits": hits},
+    ]}))
+    review = tmp_path / "review.json"
+    review.write_text(json.dumps({
+        "plan_sha256": digest(plan), "reviewer": "원문 검토",
+        "evidence": [evidence(row, "problem", row["summary"]) for row in hits],
+    }))
+
+    def execute(root, records, receipt, *args, **kwargs):
+        card = candidate(records)
+        analysis = {**receipt, "status": "REPLAY_COMPLETE", "documents": len(records), "candidates": [card]}
+        root.mkdir()
+        (root / "result.json").write_text(json.dumps(analysis))
+        return analysis
+
+    monkeypatch.setattr(cross_source_discovery.v2, "execute", execute)
+    assert cli.main(["assess", "--run-dir", str(run_dir), "--observations", str(observed),
+                     "--source-review", str(review)]) == 0
+    cross = run_dir / "v2-run/v2"
+    report = json.loads((cross / "assessment.json").read_text())
+    analysis = json.loads((cross / "v2/result.json").read_text())
+    requests = market_gap_research.plan_supply_search(analysis, report)
+    assert requests[0]["verified_independent_demand"] is True
+    assert report["candidates"][0]["decision"] == "HOLD"
+    base = {"market_id": requests[0]["market_id"], "state": "VERIFIED", "scope_match": "SAME",
+            "alternative_key": "spreadsheet"}
+    observations = [
+        {**base, "purpose": "PRODUCT", "url": "https://example.org/offer", "outcome": "PARTIAL_COVERAGE",
+         "evidence_kind": "OFFER", "quote": "정산 차이를 표시합니다."},
+        {**base, "purpose": "WORKAROUND", "url": "https://example.org/usage", "outcome": "RESIDUAL_NEED",
+         "evidence_kind": "USAGE_REPORT", "quote": "사용해 보니 오류 사유를 분류할 수 없었습니다.",
+         "remaining_outcome": "정산 오류 분류"},
+    ]
+    [market] = market_gap_research.evaluate_market_gaps(requests, observations)
+    assert market["status"] == "GAP_CANDIDATE"

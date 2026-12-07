@@ -82,3 +82,32 @@ def test_cli_preserves_decisions_and_rejects_unbound_observations(tmp_path):
     report = json.loads((out / "entry-opportunities.json").read_text())
     assert report["markets"][0]["route"] == "VERIFY_FIRST"
     assert (prior / "assessment.json").read_bytes() == before
+
+
+def test_stale_open_listing_is_not_actionable_on_report_date():
+    stale = lead("OPEN", checked="2026-11-20", deadline="2026-11-22")
+    [card] = entry.build_entry_report([], [stale], as_of=entry.date(2026, 12, 7))["contract_leads"]
+    assert card["route"] == "VERIFY_FIRST"
+    assert card["recruitment_status"] == "OPEN"
+    assert card["eligibility_reason"] == "DEADLINE_PASSED"
+
+
+def test_report_rejects_source_snapshot_with_substituted_buyer_url(tmp_path):
+    prior = tmp_path / "v2"
+    _completed_review_fixture(prior)
+    out = tmp_path / "report"
+    assert entry.main(["plan", "--v2-run", str(prior), "--out-dir", str(out)]) == 0
+    plan = json.loads((out / "supply-search-plan.json").read_text())
+    sources = out / "reviewed-sources.json"
+    payload = json.loads(sources.read_text())
+    payload["records"][0]["url"] = "https://example.org/substituted"
+    sources.write_text(json.dumps(payload))
+    obs = tmp_path / "obs.json"
+    obs.write_text(json.dumps({"plan_sha256": entry.digest(plan), "observations": []}))
+    reviews = tmp_path / "reviews.json"
+    reviews.write_text(json.dumps({"plan_sha256": entry.digest(plan), "markets": [], "leads": []}))
+    with pytest.raises(SystemExit) as err:
+        entry.main(["report", "--run-dir", str(out), "--observations", str(obs),
+                    "--entry-reviews", str(reviews)])
+    assert err.value.code == 2
+    assert not (out / "market-gaps.json").exists()

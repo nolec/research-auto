@@ -1,11 +1,12 @@
 """Build a domestic market and entry report from reviewed evidence without changing V2."""
 
 import argparse
-from datetime import date
+from datetime import date, datetime
 from hashlib import sha256
 from html import escape
 import json
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from src.extraction import candidate_assessment, cross_source_discovery, market_gap_research
 from src.extraction.codex_cli_diagnostic import _private_create
@@ -50,14 +51,23 @@ def _market_card(market):
     }
 
 
-def _contract_card(lead, paid):
+def _contract_card(lead, paid, as_of):
     status = lead.get("recruitment_status")
     if canonical(lead.get("original_url")) is None or status not in ("OPEN", "CLOSED", "UNKNOWN"):
         raise ValueError("Contract lead requires a source URL and a recruitment status")
     checked = date.fromisoformat(lead["checked_at"])
     deadline = date.fromisoformat(lead["deadline"]) if lead.get("deadline") else None
-    eligible = (status == "OPEN" and deadline is not None and checked <= deadline
-                and _nonempty(lead, ("posted_budget", "delivery_scope", "next_action")))
+    if deadline is not None and max(checked, as_of or checked) > deadline:
+        reason = "DEADLINE_PASSED"
+    elif status != "OPEN" or as_of is not None and checked > as_of:
+        reason = "RECRUITMENT_UNCONFIRMED"
+    elif lead.get("execution_fit") == "FAIL":
+        reason = "EXECUTION_NOT_A_FIT"
+    elif deadline is None or not _nonempty(lead, ("posted_budget", "delivery_scope", "next_action")):
+        reason = "SCOPE_OR_BUDGET_UNCONFIRMED"
+    else:
+        reason = None
+    eligible = reason is None
     fields = ("original_url", "checked_at", "recruitment_status", "posted_budget", "delivery_scope", "deadline")
     return {
         **{key: lead.get(key) for key in fields},
@@ -65,10 +75,12 @@ def _contract_card(lead, paid):
         "next_action": lead["next_action"] if eligible else
         "모집 상태, 마감일, 예산과 납품 범위를 다시 확인한다.",
         "payment_status": "REPORTED" if paid else "UNVERIFIED",
+        "eligibility_reason": reason,
     }
 
 
-def build_entry_report(markets: list[dict], leads: list[dict], outcomes: list[dict] | None = None) -> dict:
+def build_entry_report(markets: list[dict], leads: list[dict], outcomes: list[dict] | None = None,
+                       *, as_of: date | None = None) -> dict:
     market_ids = {row["market_id"] for row in markets}
     lead_urls = {row["original_url"] for row in leads}
     events = [] if outcomes is None else outcomes
@@ -83,7 +95,7 @@ def build_entry_report(markets: list[dict], leads: list[dict], outcomes: list[di
         if row["event"] == "PAID":
             paid.add(lead_url)
     return {"markets": [_market_card(row) for row in markets],
-            "contract_leads": [_contract_card(row, row["original_url"] in paid) for row in leads],
+            "contract_leads": [_contract_card(row, row["original_url"] in paid, as_of) for row in leads],
             "outcomes": events}
 
 
@@ -106,14 +118,13 @@ def _plan(src, reviewed, root):
     records, analysis, linked, assessment = _bound_run(src, reviewed)
     requests = market_gap_research.plan_supply_search(analysis, assessment, linked_analysis=linked)
     root.mkdir(mode=0o700, parents=True, exist_ok=False)
+    sources = [{key: row[key] for key in ("id", "url", "role", "posted_budget") if key in row}
+               for row in records]
     plan = {"analysis_sha256": assessment["input_sha256"]["analysis"],
-            "assessment_sha256": digest(assessment), "as_of": assessment["as_of"], "requests": requests}
+            "assessment_sha256": digest(assessment), "source_snapshot_sha256": digest(sources),
+            "as_of": assessment["as_of"], "requests": requests}
     _private_create(root / "supply-search-plan.json", plan)
-    _private_create(root / "reviewed-sources.json", {
-        "plan_sha256": digest(plan),
-        "records": [{key: row[key] for key in ("id", "url", "role", "posted_budget") if key in row}
-                    for row in records],
-    })
+    _private_create(root / "reviewed-sources.json", {"plan_sha256": digest(plan), "records": sources})
 
 
 def _attach_reviews(markets, entry, originals):
@@ -144,7 +155,7 @@ def _attach_reviews(markets, entry, originals):
     return leads
 
 
-def _write_report(root, observations, reviews, outcomes):
+def _write_report(root, observations, reviews, outcomes, as_of):
     for name in ("market-gaps.json", "entry-opportunities.json", "entry-opportunities.md"):
         if (root / name).exists():
             raise ValueError("Use a new output directory for another market report")
@@ -152,13 +163,15 @@ def _write_report(root, observations, reviews, outcomes):
     observed, entry, sources = map(_read, (observations, reviews, root / "reviewed-sources.json"))
     if any(value.get("plan_sha256") != digest(plan) for value in (observed, entry, sources)):
         raise ValueError("Supply observations and entry reviews must bind to the current supply search plan")
+    if digest(sources["records"]) != plan["source_snapshot_sha256"]:
+        raise ValueError("Reviewed source snapshot does not match the original supply search plan")
     markets = market_gap_research.evaluate_market_gaps(plan["requests"], observed["observations"])
     originals = {row["id"]: row for row in sources["records"]}
     leads = _attach_reviews(markets, entry, originals)
-    report = build_entry_report(markets, leads, _read(outcomes) if outcomes else None)
+    report = build_entry_report(markets, leads, _read(outcomes) if outcomes else None, as_of=as_of)
     _private_create(root / "market-gaps.json", {"plan_sha256": digest(plan), "markets": markets})
     _private_create(root / "entry-opportunities.json",
-                    {**report, "plan_sha256": digest(plan), "as_of": plan["as_of"]})
+                    {**report, "plan_sha256": digest(plan), "as_of": plan["as_of"], "report_date": as_of.isoformat()})
     (root / "entry-opportunities.md").write_text(_render(report, plan["as_of"]), encoding="utf-8")
 
 
@@ -193,12 +206,13 @@ def main(argv=None):
     report.add_argument("--observations", type=Path, required=True)
     report.add_argument("--entry-reviews", type=Path, required=True)
     report.add_argument("--outcomes", type=Path)
+    report.add_argument("--as-of", type=date.fromisoformat, default=datetime.now(ZoneInfo("Asia/Seoul")).date())
     args = parser.parse_args(argv)
     try:
         if args.command == "plan":
             _plan(args.v2_run, args.reviewed_run, args.out_dir)
         else:
-            _write_report(args.run_dir, args.observations, args.entry_reviews, args.outcomes)
+            _write_report(args.run_dir, args.observations, args.entry_reviews, args.outcomes, args.as_of)
     except (KeyError, OSError, TypeError, ValueError) as error:
         parser.error(str(error))
     return 0

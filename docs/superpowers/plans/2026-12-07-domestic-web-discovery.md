@@ -98,7 +98,7 @@
 
 **Interfaces:**
 
-- `python3 -B -m src.extraction.domestic_web_search_cli`의 `plan --as-of DATE --lookback-days N --out-dir DIR`은 새 폴더에 `search-plan.json`을 쓰고, `web --run-dir DIR`은 같은 폴더에 `web-observations.json`을 쓴다. `assess --run-dir DIR --observations FILE`은 `coverage.json`, `reviewed-packet.json`, `v2-run/`, `result.json`을 쓴다. `--observations`는 반복 가능하며 웹 결과 파일과 연결된 Chrome의 직접 검색·원문 열람 기록을 명시해 함께 전달한다. `assess`는 `domestic_discovery.run(as_of, root, input_path, *, lookback_days=90)`을 호출한다. 교차 출처 산출물은 `v2-run/v2/`에 있다. V2 자체의 90일 판정 기준은 기존 그대로다.
+- `python3 -B -m src.extraction.domestic_web_search_cli`의 `plan --as-of DATE --lookback-days N --out-dir DIR`은 새 폴더에 `search-plan.json`을 쓰고, `web --run-dir DIR`은 같은 폴더에 `web-observations.json`을 쓴다. `assess --run-dir DIR --observations FILE`은 `coverage.json`, `reviewed-packet.json`, `v2-run/`, `result.json`을 쓴다. `--observations`는 반복 가능하며 웹 결과 파일과 연결된 Chrome의 직접 검색·원문 열람 기록을 명시해 함께 전달한다. 색인에서 찾은 원문을 브라우저에서 열었다면 해당 요청의 기존 색인 URL과 대조하고 `search_url: null`로 기록한다. 글로벌 호스트의 채택에는 검토한 국내 분류가 필요하다. `--source-review FILE`은 `{"plan_sha256", "reviewer", "evidence"}`를 받아 같은 패킷의 원문 인용과 독립 근거를 기존 V2 검토에 전달한다. `assess`는 `domestic_discovery.run(as_of, root, input_path, *, lookback_days=90)`을 호출한다. 교차 출처 산출물은 `v2-run/v2/`에 있다. V2 자체의 90일 판정 기준은 기존 그대로다.
 - `run_index_search(plan: dict, *, cli: str = "codex") -> list[dict]`는 CLI로 일반 웹·앱·발주 공개 결과의 후보 URL을 찾고 JSONL 내 실제 검색 이벤트와 연결된 결과에 한해 `WEB_INDEX` 관측을 만든다. Chrome에서 직접 열람 가능한 국내 원문은 사용자가 주제를 정하거나 패킷을 직접 편집하는 과정 없이, 연결된 브라우저가 있는 Codex 채팅이 관측 양식을 채워 인계한다. 단독 터미널 실행의 자동 검색 범위는 웹 색인까지다.
 - `result.json`은 `coverage_status`(`COMPLETE`, `PARTIAL`, `NO_VERIFIED_ORIGINALS`)와 기존 판정 상태를 따로 기록한다. 웹 검색은 한국어 광역 탐색으로 시작하고 한 업종에만 집중된 경우 실행하지 않은 요청은 미실행으로 남긴다. 승인된 원문이 없으면 V2를 호출하지 않는다.
 
