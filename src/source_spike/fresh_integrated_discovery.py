@@ -236,7 +236,7 @@ def select_notices(prefix, items, state, *, start=START, end=END, limit=ARM_CAP)
 
 
 def frozen_engine():
-    modules = (pilot, pilot.multi, pilot.cluster, pilot.economic, pilot.gap, pilot.gap_v2, cli)
+    modules = (pilot, pilot.grouping_scope, pilot.multi, pilot.cluster, pilot.economic, pilot.gap, pilot.gap_v2, cli)
     files = [Path(m.__file__) for m in modules] + [ROOT / 'src/extraction/codex_cli_development_v2.py', PROTOCOL, FILTER, Path(__file__)]
     hashes = {str(p.relative_to(ROOT)): sha256(p.read_bytes()).hexdigest() for p in files}
     return {'model': pilot.MODEL, 'version': 2, 'file_sha256': hashes, 'freeze_sha256': digest(hashes)}
