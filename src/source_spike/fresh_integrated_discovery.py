@@ -9,7 +9,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from src.extraction import integrated_discovery_pilot as pilot
 from src.extraction import codex_cli_diagnostic as cli
@@ -38,6 +38,13 @@ def digest(value):
     return sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
 
 
+_DOCUMENT_QUERY_KEYS = {
+    ("alba.co.kr", "/story/albastory/Detail"): ("bidx",),
+    ("kin.naver.com", "/qna/detail.naver"): ("docId",),
+    ("play.google.com", "/store/apps/details"): ("id", "reviewId"),
+}
+
+
 def canonical(url):
     if not isinstance(url, str):
         return None
@@ -50,6 +57,18 @@ def canonical(url):
         match = re.match(r'^/questions/(\d+)(?:/|$)', path)
         if match:
             path = '/questions/' + match.group(1)
+    keys = _DOCUMENT_QUERY_KEYS.get((host, path))
+    if keys:
+        query = parse_qs(parsed.query, keep_blank_values=True)
+        fields = {}
+        for key in keys:
+            values = set(query.get(key, ()))
+            if len(values) > 1:
+                return None
+            if values and (value := next(iter(values))):
+                fields[key] = value
+        if keys[0] in fields:
+            path += '?' + urlencode(fields)
     return host, path
 
 

@@ -98,3 +98,24 @@ def test_partial_sample_uses_frozen_v2_and_refuses_modified_snapshot(tmp_path, m
     (root / 'result.json').write_text(json.dumps(intake))
     with pytest.raises(ValueError, match='altered'):
         fresh.analyze(root, 'analysis-02')
+
+
+def test_domestic_sources_keep_original_identity():
+    from src.source_spike.fresh_integrated_discovery import canonical
+
+    alba = "https://www.alba.co.kr/story/albastory/Detail?bidx="
+    play = "https://play.google.com/store/apps/details?"
+    kin = "https://kin.naver.com/qna/detail.naver?"
+    urls = [
+        alba + "497380",
+        alba + "497097",
+        play + "id=com.dongnealba.app.android&hl=ko",
+        play + "gl=kr&id=kr.co.saramin.brandapp",
+    ]
+    assert len({canonical(url) for url in urls}) == 4
+    assert canonical(urls[0]) == canonical(urls[0] + "&page=1")
+    assert canonical(urls[2]) == canonical(urls[2] + "&gl=kr")
+    assert canonical(urls[0] + "&bidx=497097") is None
+    assert canonical(kin + "docId=1&answerNo=2") == canonical(kin + "docId=1&dirId=61303")
+    assert canonical(kin + "docId=1") != canonical(kin + "docId=2")
+    assert canonical(urls[2] + "&reviewId=one") != canonical(urls[2] + "&reviewId=two")

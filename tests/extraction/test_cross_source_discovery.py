@@ -532,3 +532,19 @@ def test_invalid_packet_stops_before_the_v2_model(tmp_path, invalid):
     with pytest.raises(ValueError):
         cross_source_discovery.run(spec, tmp_path/'run', call=lambda *args: pytest.fail('Unexpected model call'))
     assert not (tmp_path/'run').exists()
+
+
+def test_prepare_keeps_four_distinct_domestic_originals():
+    from src.extraction.cross_source_discovery import prepare
+
+    urls = [
+        "https://www.alba.co.kr/story/albastory/Detail?bidx=497380",
+        "https://www.alba.co.kr/story/albastory/Detail?bidx=497097",
+        "https://play.google.com/store/apps/details?id=com.dongnealba.app.android",
+        "https://play.google.com/store/apps/details?id=kr.co.saramin.brandapp",
+    ]
+    rows = [{"id": f"source-{index}", "url": url, "published_date": "2026-11-24",
+             "role": "user", "summary": "지원 결과를 확인하려고 문의했습니다."}
+            for index, url in enumerate(urls)]
+    _, prepared, _, _ = prepare({"as_of": "2026-12-07", "records": rows})
+    assert [row["url"] for row in prepared] == urls
