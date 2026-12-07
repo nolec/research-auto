@@ -119,3 +119,15 @@ def test_domestic_sources_keep_original_identity():
     assert canonical(kin + "docId=1&answerNo=2") == canonical(kin + "docId=1&dirId=61303")
     assert canonical(kin + "docId=1") != canonical(kin + "docId=2")
     assert canonical(urls[2] + "&reviewId=one") != canonical(urls[2] + "&reviewId=two")
+
+
+def test_korean_forum_post_ids_do_not_collapse_into_routing_pages():
+    from src.source_spike.fresh_integrated_discovery import canonical
+
+    dc = "https://gall.dcinside.com/mgallery/board/view/?id=tools&no="
+    fm = "https://www.fmkorea.com/index.php?mid=fm27data&document_srl="
+    assert canonical(dc + "1") != canonical(dc + "2")
+    assert canonical(dc + "1") == canonical(dc + "1&page=2")
+    assert canonical(dc + "1") != canonical(dc.replace("tools", "work") + "1")
+    assert canonical(fm + "1") != canonical(fm + "2")
+    assert canonical(fm + "1") == canonical("https://www.fmkorea.com/1")

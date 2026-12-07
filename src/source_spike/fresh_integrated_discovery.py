@@ -41,6 +41,10 @@ def digest(value):
 _DOCUMENT_QUERY_KEYS = {
     ("alba.co.kr", "/story/albastory/Detail"): ("bidx",),
     ("kin.naver.com", "/qna/detail.naver"): ("docId",),
+    ("fmkorea.com", "/index.php"): ("document_srl",),
+    ("gall.dcinside.com", "/board/view"): ("id", "no"),
+    ("gall.dcinside.com", "/mgallery/board/view"): ("id", "no"),
+    ("gall.dcinside.com", "/mini/board/view"): ("id", "no"),
     ("play.google.com", "/store/apps/details"): ("id", "reviewId"),
 }
 
@@ -67,7 +71,9 @@ def canonical(url):
                 return None
             if values and (value := next(iter(values))):
                 fields[key] = value
-        if keys[0] in fields:
+        if host == 'fmkorea.com' and re.fullmatch(r'[0-9]+', fields.get('document_srl', '')):
+            path = '/' + fields['document_srl']
+        elif keys[0] in fields:
             path += '?' + urlencode(fields)
     return host, path
 
