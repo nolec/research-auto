@@ -14,6 +14,7 @@ from jsonschema import ValidationError
 from src.extraction import cross_source_discovery, domestic_discovery
 from src.extraction.codex_cli_development_v2 import MODEL
 from src.extraction.codex_cli_diagnostic import _private_create
+from src.extraction.domestic_original_capture import OriginalCapture, fetch_html as capture_original_html
 from src.extraction.domestic_web_discovery import build_search_plan, prepare_observations
 from src.source_spike.fresh_integrated_discovery import canonical, digest
 
@@ -95,7 +96,8 @@ def _load(path):
 
 
 def _assess(root, plan, observation_files, review_path):
-    for path in (root / "coverage.json", root / "reviewed-packet.json", root / "v2-run", root / "result.json"):
+    for path in (root / "coverage.json", root / "reviewed-packet.json", root / "source-originals.json",
+                 root / "v2-run", root / "result.json"):
         if path.exists():
             raise ValueError("Use a new run directory for a new assessment")
     observations = []
@@ -104,7 +106,8 @@ def _assess(root, plan, observation_files, review_path):
         if capture["plan_sha256"] != digest(plan) or not isinstance(capture["observations"], list):
             raise ValueError("Observations must bind to the current search plan")
         observations.extend(capture["observations"])
-    packet, coverage = prepare_observations(plan, observations)
+    originals = OriginalCapture(fetch=capture_original_html)
+    packet, coverage = prepare_observations(plan, observations, refresh=originals.refresh)
     if review_path is not None:
         review = _load(review_path)
         if review.get("plan_sha256") != digest(plan):
@@ -113,6 +116,9 @@ def _assess(root, plan, observation_files, review_path):
     if packet["records"] or review_path is not None:
         cross_source_discovery.prepare(packet)
     _private_create(root / "coverage.json", coverage)
+    _private_create(root / "source-originals.json", {
+        "plan_sha256": digest(plan), "sources": list(originals.sources.values()),
+    })
     if not packet["records"]:
         result = {"coverage_status": "NO_VERIFIED_ORIGINALS", "status": "NO_SEED_SOURCES"}
     else:

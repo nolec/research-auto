@@ -46,7 +46,7 @@ def _direct_surface(surface, method, url):
             or query.get("where", [""])[0] == tab)
 
 
-def _record(hit, direct, complete, start, end):
+def _record(hit, direct, complete, start, end, refresh):
     key = hit.get("id")
     url = hit.get("url")
     access = hit.get("access")
@@ -65,8 +65,10 @@ def _record(hit, direct, complete, start, end):
         if market != "DOMESTIC":
             report["reason"] = "OUTSIDE_DOMESTIC_MARKET" if market == "OVERSEAS" else "MARKET_NOT_CONFIRMED"
             return report, identifier, None
-        summary = hit.get("summary")
         role = hit.get("role")
+        if refresh is not None and role in ("buyer", "user", "alternative"):
+            hit = refresh(hit)
+        summary = hit.get("summary")
         published = hit.get("published_date")
         if role not in ("buyer", "user", "alternative") or not isinstance(summary, str) or not summary.strip():
             raise ValueError("Verified original requires a supported role and source text")
@@ -84,7 +86,7 @@ def _record(hit, direct, complete, start, end):
     return report, identifier, None
 
 
-def prepare_observations(plan: dict, observations: list[dict]) -> tuple[dict, dict]:
+def prepare_observations(plan: dict, observations: list[dict], *, refresh=None) -> tuple[dict, dict]:
     if not isinstance(observations, list):
         raise ValueError("Expected a list of search observations")
     start, end = map(date.fromisoformat, plan["window"])
@@ -124,7 +126,7 @@ def prepare_observations(plan: dict, observations: list[dict]) -> tuple[dict, di
             report.update(method=method, status=attempt_status)
         for hit in hits:
             reopened = open_from_index and canonical(hit.get("url")) in indexed[key]
-            item, url_identity, record = _record(hit, direct or reopened, status == "COMPLETE", start, end)
+            item, url_identity, record = _record(hit, direct or reopened, status == "COMPLETE", start, end, refresh)
             report["hits"].append(item)
             if record is None:
                 continue
