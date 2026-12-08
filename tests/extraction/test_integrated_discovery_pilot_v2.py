@@ -300,3 +300,85 @@ def test_resume_rejects_changed_snapshot_and_tampered_receipt(tmp_path):
     assert result['reason'] == 'resume receipt hash mismatch'
     assert result['completed_requests'] == []
     assert not calls
+
+
+
+def test_v2_retries_only_rejected_evidence_stages_and_keeps_the_exact_quote_gate(tmp_path):
+    long_quote = ' '.join(['재고'] * 26 + ['확인합니다'])
+    task_quote = ' '.join(long_quote.split()[:26])
+    short_quote = '재고 확인합니다'
+    summary = '선택 매장의 상품을 다시 확인합니다'
+    records = [source('a', 'user', summary, kind='public_excerpt',
+                      problem=summary, followup=long_quote, context='재고 확인 사례')]
+    calls = []
+    first = {}
+
+    def call(stage, items, prompt, schema):
+        calls.append(stage)
+        retry = stage in first
+        if retry:
+            before_items, before_prompt, before_schema = first[stage]
+            assert items == before_items and schema == before_schema
+            assert prompt.startswith(before_prompt) and prompt != before_prompt
+        first[stage] = (items, prompt, schema)
+        if stage == 'tasks':
+            return {'document_id': stage, 'records': [{'source_id': 'a', 'tasks': [{
+                'description': '매장 재고 검색', 'field': 'followup',
+                'evidence': short_quote if retry else task_quote,
+            }]}]}
+        if stage == 'groups':
+            return {'document_id': stage, 'groups': [{
+                'name': '매장 재고 검색', 'members': ['task-001'],
+                'delivery_mode': 'ONLINE_POSSIBLE', 'delivery_reason': '온라인 조회',
+            }]}
+        if stage == 'economics':
+            return {'document_id': stage, 'rows': [{'document_id': 'task-001', **{
+                key: {'state': 'unknown', 'quote': None, 'reference': None} for key in economic.DIMENSIONS
+            }}]}
+        if stage == 'gaps':
+            return {'document_id': stage, 'rows': [{
+                'id': 'task-001', 'state': 'UNKNOWN', 'problem_quote': summary,
+                'followup_quote': short_quote if retry else long_quote,
+            }]}
+        assert stage == 'families'
+        return {'document_id': stage, 'families': [{
+            'name': '재고 조회', 'members': ['group-001'], 'reason': '같은 작업',
+        }]}
+
+    root = tmp_path / 'evidence-recovery'
+    result = pilot.execute(root, records, {}, call, version=2)
+    assert result['status'] == 'REPLAY_COMPLETE'
+    assert calls == ['tasks', 'tasks', 'groups', 'economics', 'gaps', 'gaps', 'families']
+    assert result['reused_requests'] == []
+    assert result['candidates'][0]['references'][0]['evidence'] == short_quote
+    assert result['candidates'][0]['references'][0]['gap'] == 'UNKNOWN'
+    for name, words in (('tasks-01', 26), ('gaps', 27)):
+        [rejected] = list(root.glob(f'{name}.rejected-*.json'))
+        invalid = json.loads(rejected.read_text())['output']
+        quote = (invalid['records'][0]['tasks'][0]['evidence'] if name == 'tasks-01'
+                 else invalid['rows'][0]['followup_quote'])
+        assert quote in long_quote and len(quote.split()) == words
+        accepted = json.loads((root / f'{name}.json').read_text())
+        assert accepted['retry_count'] == 1
+        assert accepted['prompt_sha256'] != accepted['effective_prompt_sha256']
+
+
+def test_v2_exhausted_quote_retries_leave_the_request_incomplete(tmp_path):
+    quote = ' '.join(['재고'] * 26)
+    records = [source('a', 'user', quote)]
+    calls = []
+
+    def call(stage, items, prompt, schema):
+        calls.append(stage)
+        return {'document_id': stage, 'records': [{'source_id': 'a', 'tasks': [{
+            'description': '재고 확인', 'field': 'summary', 'evidence': quote,
+        }]}]}
+
+    root = tmp_path / 'rejected-evidence'
+    result = pilot.execute(root, records, {}, call, version=2)
+    assert calls == ['tasks'] * 3
+    assert result['status'] == 'INCOMPLETE'
+    assert result['failed_request'] == 'tasks-01'
+    assert result['completed_requests'] == []
+    assert not (root / 'tasks-01.json').exists()
+    assert len(list(root.glob('tasks-01.rejected-*.json'))) == 3

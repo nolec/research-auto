@@ -29,6 +29,20 @@ ROOT = cli.ROOT
 RUN_ROOT = gap.RUN_ROOT
 BASELINE_RUN = RUN_ROOT / 'integrated-discovery-pilot-v1-local'
 TASK_BATCH_SIZE = 12
+EVIDENCE_REQUEST_ATTEMPTS = 3
+TASK_EVIDENCE_ERROR = 'invalid or unsupported task evidence'
+GAP_EVIDENCE_ERROR = 'invalid solution-gap evidence'
+EVIDENCE_RETRY_INSTRUCTIONS = """
+The previous response was rejected by the evidence validator. Reprocess the same
+items using the original judgments and schema rules. For each quotation, copy a
+short, exact, contiguous passage from the permitted field, preferably about 5 to
+12 whitespace-separated words. The existing maximum is 25 whitespace-separated
+words, including standalone punctuation. Preserve every character of the passage
+and use the shortest passage that still supports the judgment. Never quote the
+context or combine passages. For a gap judgment, use the correct problem and
+followup fields separately. The existing rules for unknown or for abstention still
+apply. Do not manufacture evidence or infer any new outcome.
+"""
 AS_OF = date(2026, 11, 23)
 INPUTS = {
     'broad': 'artifacts/evidence-pilot/broad-discovery-snapshot-20261122.json',
@@ -480,7 +494,7 @@ def execute(root, records, receipt, call, *, version=1, resume_from=None):
     steps = 6 if version == 2 else 4
     active_request = None
 
-    def request(name, items, prompt, schema, suffix='', validate=None):
+    def request(name, items, prompt, schema, suffix='', validate=None, retry_error=None):
         nonlocal active_request
         active_request = name + suffix
         path = root / f'{active_request}.json'
@@ -497,14 +511,42 @@ def execute(root, records, receipt, call, *, version=1, resume_from=None):
             if any(saved.get(k) != v for k, v in binding.items()):
                 raise ValueError('resume request input, prompt or schema mismatch')
             output = saved['output']
-        else:
-            output = call(name, items, prompt, schema)
-        Draft202012Validator(schema).validate(output)
-        if output['document_id'] != name:
-            raise ValueError('document id mismatch')
-        if validate:
-            validate(output)
-        cli._private_create(path, {**binding, 'output': output, **({'reused_from': str(resume_from)} if reused else {})})
+        effective_prompt = prompt
+        attempt = 1
+        while True:
+            if not reused:
+                output = call(name, items, effective_prompt, schema)
+            Draft202012Validator(schema).validate(output)
+            if output['document_id'] != name:
+                raise ValueError('document id mismatch')
+            try:
+                if validate is not None:
+                    validate(output)
+            except ValueError as error:
+                if reused or str(error) != retry_error:
+                    raise
+                cli._private_create(root / f'{active_request}.rejected-{attempt:02d}.json', {
+                    **binding, 'effective_prompt_sha256': sha256(effective_prompt.encode()).hexdigest(),
+                    'attempt': attempt, 'reason': str(error), 'output': output,
+                })
+                if attempt == EVIDENCE_REQUEST_ATTEMPTS:
+                    raise
+                attempt += 1
+                effective_prompt = prompt + EVIDENCE_RETRY_INSTRUCTIONS
+                print(f"request {active_request}: retrying rejected evidence ({attempt}/{EVIDENCE_REQUEST_ATTEMPTS})",
+                      flush=True)
+            else:
+                break
+        accepted = {**binding, 'output': output}
+        if reused:
+            accepted.update(reused_from=str(resume_from))
+            if 'retry_count' in saved:
+                accepted.update(retry_count=saved['retry_count'],
+                                effective_prompt_sha256=saved['effective_prompt_sha256'])
+        elif attempt > 1:
+            accepted.update(retry_count=attempt - 1,
+                            effective_prompt_sha256=sha256(effective_prompt.encode()).hexdigest())
+        cli._private_create(path, accepted)
         if version == 2:
             result['completed_requests'].append(active_request)
             result['request_sha256'][active_request] = sha256(path.read_bytes()).hexdigest()
@@ -523,7 +565,8 @@ def execute(root, records, receipt, call, *, version=1, resume_from=None):
                 batch_records = records[start:start + TASK_BATCH_SIZE]
                 output = request(stage, batch, TASK_PROMPT_V2, TASK_SCHEMA_V2,
                                  f'-{start // TASK_BATCH_SIZE + 1:02d}',
-                                 validate=lambda out: decompose(batch_records, out['records'], version=2))
+                                 validate=lambda out: decompose(batch_records, out['records'], version=2),
+                                 retry_error=TASK_EVIDENCE_ERROR)
                 rows.extend(output['records'])
             atoms = decompose(records, rows, version=2)
         else:
@@ -570,9 +613,19 @@ def execute(root, records, receipt, call, *, version=1, resume_from=None):
         stage = 'gaps'
         cases = [{'id': a['id'], 'scope': a['description'], **{k: by_id[a['source_id']][k] for k in ('problem', 'followup', 'context')}}
                  for a in atoms if by_id[a['source_id']]['kind'] == 'public_excerpt']
-        gaps = gap.project(cases, request(stage, cases, gap_v2.PROMPT, gap.SCHEMA)['rows']) if cases else {}
-        if 'INVALID' in gaps.values():
-            raise ValueError('invalid solution-gap evidence')
+        gaps = {}
+
+        def validate_gaps(output):
+            projected = gap.project(cases, output['rows'])
+            if 'INVALID' in projected.values():
+                raise ValueError(GAP_EVIDENCE_ERROR)
+            gaps.update(projected)
+
+        if cases and version == 2:
+            request(stage, cases, gap_v2.PROMPT, gap.SCHEMA, validate=validate_gaps,
+                    retry_error=GAP_EVIDENCE_ERROR)
+        elif cases:
+            validate_gaps(request(stage, cases, gap_v2.PROMPT, gap.SCHEMA))
         print(f'4/{steps} gaps: {len(gaps)} tasks', flush=True)
         cards = _cards(records, atoms, groups, economics, gaps)
         if version == 2:
