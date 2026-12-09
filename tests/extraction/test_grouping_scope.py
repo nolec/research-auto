@@ -45,3 +45,34 @@ def test_prepare_projects_validated_comparison_inputs_in_task_order():
          'operation': 'Combine paths', 'deliverable': 'Single path', 'requirements': ['SVG']},
     ]
     assert atoms[0]['description'] == 'Join vector shapes in Illustrator'
+
+
+def test_prepare_passes_source_context_to_clarify_the_extracted_deliverable():
+    from src.extraction import grouping_scope
+
+    atom = {
+        'id': 'task-001', 'source_id': 'brief', 'role': 'user', 'kind': 'archived_summary',
+        'description': 'Publish a daily AI briefing in Korean and English.',
+        'evidence': 'Publish a daily AI briefing in Korean and English.',
+    }
+    source = {
+        'summary': 'Publish a daily AI briefing in Korean and English.',
+        'context': 'Each edition includes article summaries and links to the original articles.',
+    }
+
+    def request(stage, items, _prompt, _schema, _suffix, *, validate):
+        assert items[0]['context'] == source['context']
+        response = {'document_id': stage, 'rows': [{
+            'id': atom['id'], 'operation': 'Select and summarize AI news',
+            'deliverable': 'AI news briefing with source links',
+            'requirements': [], 'case_conditions': ['Daily', 'Korean and English'],
+        }]}
+        validate(response)
+        return response
+
+    result, = grouping_scope.prepare([atom], {'brief': source}, request, batch_size=1)
+
+    assert result['deliverable'] == 'AI news briefing with source links'
+    assert result['requirements'] == []
+    assert 'context' not in result
+    assert 'case_conditions' not in result
