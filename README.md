@@ -26,10 +26,10 @@
 python3 -m src.extraction.domestic_web_search_cli plan --out-dir NEW_OUTPUT
 python3 -m src.extraction.domestic_web_search_cli web --run-dir NEW_OUTPUT
 python3 -m src.extraction.domestic_web_search_cli assess --run-dir NEW_OUTPUT \
-  --observations NEW_OUTPUT/web-observations.json --observations VERIFIED_BROWSER.json
+  --observations NEW_OUTPUT/web-observations.json
 ```
 
-웹 색인 결과와 연결된 브라우저에서 직접 확인한 원문을 구분한다. 네이버 카페·지식iN 직접 검색과 본문 확인은 연결된 Chrome에서 수행하고, 같은 검색 계획의 SHA-256에 연결된 관측을 인계한다. 독립 수요 근거를 검토했다면 같은 검색 계획의 해시와 검토자, 기존 V2 근거 배열을 담은 JSON을 `assess --source-review FILE`로 전달한다. 관측 구조와 확인 기준은 [국내 탐색 계획](docs/superpowers/plans/2026-12-07-domestic-web-discovery.md)에 있다. 확인한 원문만 국내 V2에 들어가며, 조회 범위와 실패는 `coverage.json`에 남는다.
+색인 결과 중 지원하는 공개 게시물은 실제 본문과 게시일을 확인한 뒤 V2에 전달한다. 네이버 카페·지식iN 직접 검색은 연결된 Chrome에서 수행하며, 브라우저 확인 결과도 함께 평가하려면 같은 검색 계획의 SHA-256에 연결된 관측을 `--observations VERIFIED_BROWSER.json`으로 추가한다. 독립 수요 근거를 검토했다면 같은 검색 계획의 해시와 검토자, 기존 V2 근거 배열을 담은 JSON을 `assess --source-review FILE`로 전달한다. 관측 구조와 확인 기준은 [국내 탐색 계획](docs/superpowers/plans/2026-12-07-domestic-web-discovery.md)에 있다. 확인한 원문만 국내 V2에 들어가며, 조회 범위와 실패는 `coverage.json`에 남는다.
 
 이미 검토한 국내 원문 묶음은 `python3 -m src.extraction.autonomous_discovery --market domestic --domestic-input REVIEWED_PACKET.json --out-dir NEW_OUTPUT`으로 분석할 수 있다.
 

@@ -86,7 +86,19 @@ def _record(hit, direct, complete, start, end, refresh):
     return report, identifier, None
 
 
-def prepare_observations(plan: dict, observations: list[dict], *, refresh=None) -> tuple[dict, dict]:
+def _accept(report, item, identity, record, records, by_url):
+    if record["id"] in records and canonical(records[record["id"]]["url"]) != identity:
+        raise ValueError(f"Search hit ID refers to different originals: {record['id']}")
+    if identity in by_url:
+        item.update(reason="DUPLICATE", accepted_source_id=by_url[identity])
+        return
+    records[record["id"]] = record
+    by_url[identity] = record["id"]
+    report["accepted_source_ids"].append(record["id"])
+
+
+def prepare_observations(plan: dict, observations: list[dict], *, refresh=None,
+                         verify_index_hit=None) -> tuple[dict, dict]:
     if not isinstance(observations, list):
         raise ValueError("Expected a list of search observations")
     start, end = map(date.fromisoformat, plan["window"])
@@ -94,6 +106,7 @@ def prepare_observations(plan: dict, observations: list[dict], *, refresh=None) 
     reports = {}
     records, by_url = {}, {}
     indexed = defaultdict(set)
+    index_queue = []
     for observation in observations:
         if observation.get("method") == "WEB_INDEX" and observation.get("status") == "COMPLETE":
             indexed[observation["request_id"]].update(canonical(hit.get("url")) for hit in observation["hits"])
@@ -128,16 +141,25 @@ def prepare_observations(plan: dict, observations: list[dict], *, refresh=None) 
             reopened = open_from_index and canonical(hit.get("url")) in indexed[key]
             item, url_identity, record = _record(hit, direct or reopened, status == "COMPLETE", start, end, refresh)
             report["hits"].append(item)
-            if record is None:
-                continue
-            if record["id"] in records and canonical(records[record["id"]]["url"]) != url_identity:
-                raise ValueError(f"Search hit ID refers to different originals: {record['id']}")
-            if url_identity in by_url:
-                item.update(reason="DUPLICATE", accepted_source_id=by_url[url_identity])
-                continue
-            records[record["id"]] = record
-            by_url[url_identity] = record["id"]
-            report["accepted_source_ids"].append(record["id"])
+            if record is not None:
+                _accept(report, item, url_identity, record, records, by_url)
+            elif (verify_index_hit is not None and method == "WEB_INDEX"
+                  and attempt_status == "COMPLETE" and hit["access"] == "EXCERPT"):
+                index_queue.append((report, item, url_identity, hit))
+
+    # Prefer reviewed originals and their source IDs when both paths find the same URL.
+    for report, item, identity, hit in index_queue:
+        if identity in by_url:
+            item.update(reason="DUPLICATE", accepted_source_id=by_url[identity])
+            continue
+        verified, reason = verify_index_hit(hit)
+        if verified is None:
+            item["reason"] = reason
+            continue
+        checked, _, record = _record(verified, True, True, start, end, refresh=None)
+        item.update(checked, verification="PUBLIC_HTTP")
+        if record is not None:
+            _accept(report, item, identity, record, records, by_url)
     return (
         {"as_of": plan["as_of"], "records": list(records.values())},
         {"plan_sha256": digest(plan), "window": plan["window"], "requests": reports,

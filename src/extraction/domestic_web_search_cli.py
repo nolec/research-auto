@@ -1,4 +1,4 @@
-"""Run Korean web discovery and assess the public originals verified through a browser."""
+"""Run Korean web discovery and assess verified public originals."""
 
 import argparse
 from datetime import date, datetime
@@ -107,7 +107,8 @@ def _assess(root, plan, observation_files, review_path):
             raise ValueError("Observations must bind to the current search plan")
         observations.extend(capture["observations"])
     originals = OriginalCapture(fetch=capture_original_html)
-    packet, coverage = prepare_observations(plan, observations, refresh=originals.refresh)
+    packet, coverage = prepare_observations(
+        plan, observations, refresh=originals.refresh, verify_index_hit=originals.verify_index_hit)
     if review_path is not None:
         review = _load(review_path)
         if review.get("plan_sha256") != digest(plan):

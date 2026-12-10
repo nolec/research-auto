@@ -1,7 +1,7 @@
 """Read supported public Korean originals and retain the provenance of V2 excerpts."""
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from html import escape
 from html.parser import HTMLParser
 import re
@@ -9,6 +9,7 @@ import ssl
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
+from zoneinfo import ZoneInfo
 
 from src.source_spike.fresh_integrated_discovery import canonical
 from src.source_spike.stackexchange_html import html_body_to_text
@@ -30,6 +31,7 @@ _DATE = re.compile(r"(?<!\d)(\d{4})[.-]\s*(\d{1,2})[.-]\s*(\d{1,2})(?!\d)")
 class _Section:
     tag: str
     names: set[str]
+    title: str | None = None
     depth: int = 1
     parts: list[str] = field(default_factory=list)
     links: list[str] = field(default_factory=list)
@@ -40,9 +42,10 @@ class _Section:
 
 
 class _Page(HTMLParser):
-    def __init__(self, html, selectors):
+    def __init__(self, html, selectors=(), *, class_prefix=None):
         super().__init__(convert_charrefs=True)
-        self.selectors = selectors
+        self.selectors = set(selectors)
+        self.class_prefix = class_prefix
         self.sections = []
         self.metadata = {}
         self._capture = None
@@ -60,8 +63,9 @@ class _Page(HTMLParser):
             names = set((attributes.get("class") or "").split())
             if attributes.get("data-g-id"):
                 names.add(attributes["data-g-id"])
-            if names & self.selectors:
-                self._capture = _Section(tag, names)
+            if names & self.selectors or (self.class_prefix and any(
+                    name.startswith(self.class_prefix) for name in names)):
+                self._capture = _Section(tag, names, title=attributes.get("title"))
             return
         if tag == current.tag:
             current.depth += 1
@@ -116,6 +120,15 @@ def _route(url, role):
             return "OKKY"
         if host == "kin.naver.com" and path == "/qna/detail.naver" and len(query.get("docId", [])) == 1:
             return "KIN"
+        if host == "community.samsung.com" and re.fullmatch(
+                r"/kr/conversations/[^/]+/[^/]+/(?:[0-9a-f]{24}|r1_[0-9]+)/?", path):
+            return "SAMSUNG"
+        if host == "gall.dcinside.com" and re.fullmatch(r"/(?:(?:mgallery|mini)/)?board/view/?", path):
+            boards = query.get("id", [])
+            numbers = query.get("no", [])
+            if (len(boards) == len(numbers) == 1 and re.fullmatch(r"[a-zA-Z0-9_]+", boards[0])
+                    and re.fullmatch(r"[0-9]+", numbers[0])):
+                return "DCINSIDE"
     return None
 
 
@@ -127,6 +140,10 @@ def fetch_html(url):
         # Use the public Korean listing for the same app identifier.
         query = {"id": parse_qs(parsed.query)["id"][0], "hl": "ko", "gl": "KR"}
         url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), ""))
+    if parsed.hostname == "gall.dcinside.com":
+        fields = parse_qs(parsed.query)
+        query = urlencode({key: fields[key][0] for key in ("id", "no")})
+        url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, query, ""))
     request = Request(url, headers={"User-Agent": "research-auto/1.0", "Accept-Language": "ko-KR,ko;q=0.9"})
     tls = ssl.create_default_context(cafile=certifi.where() if certifi else None)
     opener = build_opener(HTTPSHandler(context=tls), _NoRedirect())
@@ -148,6 +165,16 @@ def _day(text):
         except ValueError:
             pass
     return None
+
+
+def _korean_publication_day(value):
+    try:
+        published = datetime.fromisoformat((value or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if published.tzinfo is None:
+        return None
+    return published.astimezone(ZoneInfo("Asia/Seoul")).date().isoformat()
 
 
 def _bounded_body(text):
@@ -193,9 +220,45 @@ class OriginalCapture:
             published = next((_day(section.text) for section in page.sections
                               if "infoItem" in section.names and "작성일" in section.text), None)
             return url, page.text("questionDetail"), published, None
+        if route == "DCINSIDE":
+            page = _Page(html, {"writing_view_box", "gall_writer"})
+            body = ""
+            published = None
+            for section in page.sections:
+                markup = "".join(section.parts)
+                if "writing_view_box" in section.names and not body:
+                    body = _Page(markup, {"write_div"}).text("write_div")
+                if "gall_writer" in section.names and published is None:
+                    dates = _Page(markup, {"gall_date"})
+                    if len(dates.sections) == 1:
+                        published = _day(dates.sections[0].title)
+            return url, body, published, None
+        if route == "SAMSUNG":
+            page = _Page(html, class_prefix="contentBodyContainer_")
+            body = ""
+            if len(page.sections) == 1:
+                content = _Page("".join(page.sections[0].parts), class_prefix="content_")
+                if len(content.sections) == 1:
+                    body = content.sections[0].text
+            published = _korean_publication_day(page.metadata.get("article:published_time"))
+            return url, body, published, None
         page = _Page(html, {"okky-readable-body"})
         published = _day(page.metadata.get("article:published_time") or page.metadata.get("datePublished"))
         return url, page.text("okky-readable-body"), published, None
+
+    def verify_index_hit(self, hit):
+        # A search result supplies the URL only. Classify known Korean forum routes
+        # as user posts and derive their text and date from the fetched page.
+        record = {"id": hit["id"], "url": hit["url"], "role": "user", "market": "domestic"}
+        if _route(record["url"], record["role"]) is None:
+            return None, "UNSUPPORTED_ORIGINAL_URL"
+        record = self.refresh(record)
+        receipt = self.sources[hit["id"]]
+        if receipt["status"] != "CAPTURED":
+            return None, receipt["status"]
+        if record["published_date"] is None:
+            return None, "DATE_UNKNOWN"
+        return {**record, "access": "ORIGINAL"}, None
 
     def refresh(self, record):
         url = record["url"]

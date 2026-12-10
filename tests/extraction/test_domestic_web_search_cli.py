@@ -160,3 +160,65 @@ def test_reviewed_browser_sources_reach_market_gap(tmp_path, monkeypatch):
     ]
     [market] = market_gap_research.evaluate_market_gaps(requests, observations)
     assert market["status"] == "GAP_CANDIDATE"
+
+
+def test_assess_confirms_indexed_public_posts_before_v2(tmp_path, monkeypatch):
+    run_dir = tmp_path / "run"
+    assert cli.main(["plan", "--as-of", AS_OF.isoformat(), "--out-dir", str(run_dir)]) == 0
+    plan = json.loads((run_dir / "search-plan.json").read_text())
+    samsung = "https://community.samsung.com/kr/conversations/good-lock/thread/6b05b600178d88c35451798a"
+    missing_date = "https://okky.kr/articles/101"
+    failed = "https://okky.kr/articles/102"
+    old = "https://okky.kr/articles/103"
+    reviewed = "https://kin.naver.com/qna/detail.naver?dirId=511&docId=100"
+    unknown = "https://example.org/post"
+    urls = {"samsung": samsung, "missing-date": missing_date, "failed": failed,
+            "old": old, "indexed-question": reviewed, "unsupported": unknown}
+    capture = tmp_path / "observed.json"
+    capture.write_text(json.dumps({"plan_sha256": digest(plan), "observations": [
+        {"request_id": "web-need", "method": "WEB_INDEX", "search_url": None,
+         "status": "COMPLETE", "hits": [
+             {"id": key, "url": url, "access": "EXCERPT", "published_date": "2026-11-30",
+              "summary": "검색 결과의 발췌"} for key, url in urls.items()]},
+        {"request_id": "naver-kin", "method": "DIRECT_BROWSER",
+         "search_url": "https://search.naver.com/search.naver?where=kin",
+         "status": "COMPLETE", "hits": [
+             {"id": "reviewed-question", "url": reviewed, "access": "ORIGINAL",
+              "published_date": "2026-11-12", "role": "user", "summary": "검토한 질문"}]},
+    ]}))
+    body = "다른 사람에게 사진을 보여줄 때 갤러리 한 장만 공유하고 싶습니다."
+    pages = {
+        samsung: '<meta property="article:published_time" content="2026-11-24T16:06:24.402Z">'
+                 f'<div class="contentBodyContainer_ab12"><div class="text content_ab12">{body}</div></div>'
+                 '<div class="content_ab12">댓글은 원문이 아닙니다.</div>',
+        missing_date: '<div class="okky-readable-body">작성일이 없는 게시글</div>',
+        old: '<meta property="article:published_time" content="2026-08-11T10:00:00+09:00">'
+             '<div class="okky-readable-body">기간이 지난 게시글</div>',
+        reviewed: '<div class="questionDetail">검토한 질문</div>'
+                  '<span class="infoItem">작성일 2026.11.12</span>',
+    }
+
+    def fetch(url):
+        if url == failed:
+            raise TimeoutError()
+        return pages[url]
+
+    received = {}
+
+    def v2(_as_of, _target, packet, *, lookback_days):
+        received.update({row["id"]: row for row in json.loads(packet.read_text())["records"]})
+        return {"status": "REVIEW_COMPLETE"}
+
+    monkeypatch.setattr(cli, "capture_original_html", fetch)
+    monkeypatch.setattr(cli.domestic_discovery, "run", v2)
+    assert cli.main(["assess", "--run-dir", str(run_dir), "--observations", str(capture)]) == 0
+    assert set(received) == {"samsung", "reviewed-question"}
+    assert received["samsung"]["summary"] == body
+    assert received["samsung"]["published_date"] == "2026-11-25"
+    assert received["samsung"]["role"] == "user"
+    coverage = json.loads((run_dir / "coverage.json").read_text())["requests"]["web-need"]
+    assert {hit["id"]: hit["reason"] for hit in coverage["hits"]} == {
+        "samsung": None, "missing-date": "DATE_UNKNOWN", "failed": "FETCH_FAILED",
+        "old": "OUT_OF_WINDOW", "indexed-question": "DUPLICATE",
+        "unsupported": "UNSUPPORTED_ORIGINAL_URL",
+    }
