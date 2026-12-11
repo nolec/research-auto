@@ -16,7 +16,7 @@ import re
 from src.contracts.validation import validate_contract
 from src.extraction import opportunity_slice as rules
 from src.extraction.economic_signals_v7 import DIMENSIONS
-from src.source_spike.fresh_integrated_discovery import canonical, digest
+from src.source_spike.fresh_integrated_discovery import app_store_identity, canonical, digest
 
 
 MIN_SOURCE_LINKS = 3
@@ -25,6 +25,8 @@ _EVIDENCE_SCHEMA = json.loads((Path(__file__).resolve().parents[2] / 'schemas/ev
 
 
 def _unit(record):
+    if record["role"] == "user" and (app := app_store_identity(record["url"])) and app[2]:
+        return app[:2]
     procedure = record.get('source_procedure_id')
     return f"{record['url'].split('/')[2]}:{procedure}" if procedure else canonical(record['url'])
 

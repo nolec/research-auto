@@ -222,3 +222,54 @@ def test_assess_confirms_indexed_public_posts_before_v2(tmp_path, monkeypatch):
         "old": "OUT_OF_WINDOW", "indexed-question": "DUPLICATE",
         "unsupported": "UNSUPPORTED_ORIGINAL_URL",
     }
+
+
+def test_app_listing_supplies_dated_review_documents_without_inflating_sources(tmp_path, monkeypatch):
+    from src.extraction import candidate_assessment, cross_source_discovery
+    from test_candidate_assessment import candidate, evidence
+
+    run = tmp_path / "run"
+    cli.main(["plan", "--as-of", AS_OF.isoformat(), "--out-dir", str(run)])
+    plan = json.loads((run / "search-plan.json").read_text())
+    apple = "https://apps.apple.com/kr/app/notes/id6464237904?see-all=reviews"
+    google = "https://play.google.com/store/apps/details?id=kr.example.notes&hl=ko&gl=KR"
+    capture = tmp_path / "observations.json"
+    capture.write_text(json.dumps({"plan_sha256": digest(plan), "observations": [{
+        "request_id": "app-review", "method": "WEB_INDEX", "search_url": None, "status": "COMPLETE",
+        "hits": [{"id": str(i), "url": url, "access": "EXCERPT"} for i, url in enumerate((apple, google))],
+    }]}))
+
+    def apple_card(review_id, timestamp, body):
+        return (f'<div class="container" aria-labelledby="review-{review_id}-title">'
+                f'<time class="date" datetime="{timestamp}"></time>'
+                f'<p data-testid="truncate-text">{body}</p></div>')
+
+    first = apple_card("111", "2026-11-12T17:00:00Z", "필기에서 특수문자를 잘못 인식합니다.")
+    pages = {apple: first + first
+             + apple_card("222", "2026-11-13T02:00:00Z", "필기에서 화살표를 잘못 인식합니다.")
+             + apple_card("333", "", "작성일을 알 수 없는 리뷰")
+             + apple_card("444", "2026-04-01T10:00:00Z", "기간이 지난 리뷰"),
+             google: '<div class="EGFGHd"><header class="c1bOId"'
+                     ' data-review-id="03c45b1f-aaab-4fa9-9a09-7e07c8ba67e4">'
+                     '<span class="bp9Aid">2026년 11월 14일</span></header>'
+                     '<div class="h3YV2d">기호를 다른 글자로 바꿉니다.</div></div>'}
+
+    def assess(as_of, _target, packet, *, lookback_days):
+        _, records, _, _ = cross_source_discovery.prepare(json.loads(packet.read_text()))
+        assert len(records) == 3
+        assert sorted(row["published_date"] for row in records) == ["2026-11-13", "2026-11-13", "2026-11-14"]
+        assert len({row["url"] for row in records}) == 3
+        assert {row["summary"] for row in records} == {
+            "필기에서 특수문자를 잘못 인식합니다.", "필기에서 화살표를 잘못 인식합니다.", "기호를 다른 글자로 바꿉니다.",
+        }
+        reviewed = [evidence(row, "problem", row["summary"]) for row in records]
+        result = candidate_assessment.assess_candidate(
+            candidate(records), {row["id"]: row for row in records}, as_of, {"evidence": reviewed})
+        assert result["recurrence"]["recent_source_count"] == 2
+        assert result["recurrence"]["reviewed_recent_case_count"] == 2
+        assert result["recurrence"]["verified_independent_group_count"] == 2
+        return {"status": "REVIEW_COMPLETE"}
+
+    monkeypatch.setattr(cli, "capture_original_html", pages.__getitem__)
+    monkeypatch.setattr(cli.domestic_discovery, "run", assess)
+    assert cli.main(["assess", "--run-dir", str(run), "--observations", str(capture)]) == 0

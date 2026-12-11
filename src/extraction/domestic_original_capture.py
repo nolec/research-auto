@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from hashlib import sha256
 from html import escape
 from html.parser import HTMLParser
 import re
@@ -11,7 +12,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from zoneinfo import ZoneInfo
 
-from src.source_spike.fresh_integrated_discovery import canonical
+from src.source_spike.fresh_integrated_discovery import app_store_identity, canonical
 from src.source_spike.stackexchange_html import html_body_to_text
 
 try:
@@ -31,7 +32,7 @@ _DATE = re.compile(r"(?<!\d)(\d{4})[.-]\s*(\d{1,2})[.-]\s*(\d{1,2})(?!\d)")
 class _Section:
     tag: str
     names: set[str]
-    title: str | None = None
+    attributes: dict[str, str] = field(default_factory=dict)
     depth: int = 1
     parts: list[str] = field(default_factory=list)
     links: list[str] = field(default_factory=list)
@@ -42,10 +43,11 @@ class _Section:
 
 
 class _Page(HTMLParser):
-    def __init__(self, html, selectors=(), *, class_prefix=None):
+    def __init__(self, html, selectors=(), *, class_prefix=None, select_card=None):
         super().__init__(convert_charrefs=True)
         self.selectors = set(selectors)
         self.class_prefix = class_prefix
+        self.select_card = select_card
         self.sections = []
         self.metadata = {}
         self._capture = None
@@ -61,11 +63,11 @@ class _Page(HTMLParser):
         current = self._capture
         if current is None:
             names = set((attributes.get("class") or "").split())
-            if attributes.get("data-g-id"):
-                names.add(attributes["data-g-id"])
-            if names & self.selectors or (self.class_prefix and any(
-                    name.startswith(self.class_prefix) for name in names)):
-                self._capture = _Section(tag, names, title=attributes.get("title"))
+            names.update(attributes[key] for key in ("data-g-id", "data-testid") if attributes.get(key))
+            if (names & self.selectors or (self.class_prefix and any(
+                    name.startswith(self.class_prefix) for name in names))
+                    or (self.select_card and self.select_card(attributes))):
+                self._capture = _Section(tag, names, attributes)
             return
         if tag == current.tag:
             current.depth += 1
@@ -101,6 +103,9 @@ class _Page(HTMLParser):
 
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        original, target = app_store_identity(req.full_url), app_store_identity(newurl)
+        if original and target and original[0] == "apps.apple.com" and original[:2] == target[:2]:
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
         return None
 
 
@@ -133,13 +138,16 @@ def _route(url, role):
 
 
 def fetch_html(url):
-    if url != _STORE_HELP and not any(_route(url, role) for role in ("alternative", "user")):
+    app = app_store_identity(url)
+    if not app and url != _STORE_HELP and not any(_route(url, role) for role in ("alternative", "user")):
         raise ValueError("UNSUPPORTED_ORIGINAL_URL")
     parsed = urlsplit(url)
     if parsed.hostname == "play.google.com":
         # Use the public Korean listing for the same app identifier.
         query = {"id": parse_qs(parsed.query)["id"][0], "hl": "ko", "gl": "KR"}
         url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), ""))
+    if app and app[0] == "apps.apple.com":
+        url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "platform=iphone&see-all=reviews", ""))
     if parsed.hostname == "gall.dcinside.com":
         fields = parse_qs(parsed.query)
         query = urlencode({key: fields[key][0] for key in ("id", "no")})
@@ -177,11 +185,44 @@ def _korean_publication_day(value):
     return published.astimezone(ZoneInfo("Asia/Seoul")).date().isoformat()
 
 
+def _apple_review_id(attributes):
+    match = re.fullmatch(r"review-([0-9]+)-title", attributes.get("aria-labelledby", ""))
+    return match[1] if match else None
+
+
+def _google_review_id(attributes):
+    value = attributes.get("data-review-id", "")
+    return value if re.fullmatch(r"[A-Za-z0-9_-]{1,100}", value) else None
+
+
+def _google_review_day(value):
+    match = re.fullmatch(r"(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일", value)
+    return _day("-".join(match.groups())) if match else None
+
+
 def _bounded_body(text):
     normalized = " ".join(text.split())
     if len(normalized) <= _MAX_BODY:
         return normalized
     return normalized[:_MAX_BODY].rsplit(" ", 1)[0]
+
+
+def _apple_reviews(html):
+    for card in _Page(html, select_card=_apple_review_id).sections:
+        details = _Page("".join(card.parts), {"truncate-text", "date"})
+        dates = [part for part in details.sections if part.tag == "time" and "date" in part.names]
+        timestamp = dates[0].attributes.get("datetime") if len(dates) == 1 else None
+        yield _apple_review_id(card.attributes), _korean_publication_day(timestamp), details.text("truncate-text")
+
+
+def _google_reviews(html):
+    for card in _Page(html, {"EGFGHd"}).sections:
+        details = _Page("".join(card.parts), {"h3YV2d"}, select_card=_google_review_id)
+        headers = [part for part in details.sections if part.tag == "header" and _google_review_id(part.attributes)]
+        if len(headers) == 1:
+            header = headers[0]
+            published = _google_review_day(_Page("".join(header.parts), {"bp9Aid"}).text("bp9Aid"))
+            yield _google_review_id(header.attributes), published, details.text("h3YV2d")
 
 
 class OriginalCapture:
@@ -231,7 +272,7 @@ class OriginalCapture:
                 if "gall_writer" in section.names and published is None:
                     dates = _Page(markup, {"gall_date"})
                     if len(dates.sections) == 1:
-                        published = _day(dates.sections[0].title)
+                        published = _day(dates.sections[0].attributes.get("title"))
             return url, body, published, None
         if route == "SAMSUNG":
             page = _Page(html, class_prefix="contentBodyContainer_")
@@ -245,6 +286,43 @@ class OriginalCapture:
         page = _Page(html, {"okky-readable-body"})
         published = _day(page.metadata.get("article:published_time") or page.metadata.get("datePublished"))
         return url, page.text("okky-readable-body"), published, None
+
+    def verify_index_records(self, hit):
+        app = app_store_identity(hit["url"])
+        if app:
+            return self._app_reviews(hit["url"], app)
+        original, reason = self.verify_index_hit(hit)
+        return ([original] if original else []), reason
+
+    def _app_reviews(self, url, app):
+        parsed = urlsplit(url)
+        query = [(key, value) for key, values in parse_qs(parsed.query).items()
+                 if key != "reviewId" for value in values]
+        page_url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urlencode(query), ""))
+        try:
+            html = self._read(page_url)
+        except (OSError, ValueError, LookupError):
+            return [], "FETCH_FAILED"
+        host, app_id, target_review = app
+        reviews = _apple_reviews(html) if host == "apps.apple.com" else _google_reviews(html)
+        records = {}
+        for review_id, published, text in reviews:
+            if review_id in records or (target_review and target_review != review_id):
+                continue
+            body = _bounded_body(text)
+            if not published or not body:
+                continue
+            record_id = "review-" + sha256(f"{host}/{app_id}/{review_id}".encode()).hexdigest()[:20]
+            review_url = page_url + ("&" if "?" in page_url else "?") + urlencode({"reviewId": review_id})
+            self.sources[record_id] = {
+                "source_id": record_id, "url": review_url, "body_url": page_url, "body": body,
+                "published_date": published, "status": "CAPTURED", "app_id": app_id, "review_id": review_id,
+            }
+            records[review_id] = {
+                "id": record_id, "url": review_url, "role": "user", "market": "domestic", "access": "ORIGINAL",
+                "published_date": published, "summary": body, "followup": body,
+            }
+        return list(records.values()), None if records else "NO_DATED_REVIEWS"
 
     def verify_index_hit(self, hit):
         # A search result supplies the URL only. Classify known Korean forum routes

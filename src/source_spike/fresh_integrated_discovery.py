@@ -49,6 +49,28 @@ _DOCUMENT_QUERY_KEYS = {
 }
 
 
+def app_store_identity(url):
+    """Return the store, app ID, and optional review ID for a public store URL."""
+    parsed = urlsplit(url)
+    host = parsed.hostname
+    if parsed.scheme != "https" or parsed.netloc.lower() not in (host, f"{host}:443"):
+        return None
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    reviews = query.get("reviewId", [])
+    if len(reviews) > 1 or (reviews and not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", reviews[0])):
+        return None
+    review_id = reviews[0] if reviews else None
+    if host == "apps.apple.com":
+        app = re.fullmatch(r"/kr/app/(?:[^/]+/)?id([0-9]+)/?", parsed.path)
+        if app and (review_id is None or review_id.isascii() and review_id.isdigit()):
+            return host, app[1], review_id
+    if host == "play.google.com" and parsed.path.rstrip("/") == "/store/apps/details":
+        apps = query.get("id", [])
+        if len(apps) == 1 and re.fullmatch(r"[A-Za-z0-9_]+(?:[.][A-Za-z0-9_]+)+", apps[0]):
+            return host, apps[0], review_id
+    return None
+
+
 def canonical(url):
     if not isinstance(url, str):
         return None
@@ -57,6 +79,11 @@ def canonical(url):
         return None
     host = parsed.hostname.removeprefix('www.')
     path = parsed.path.rstrip('/')
+    if host == "apps.apple.com" and (app := app_store_identity(url)):
+        path = f"/kr/app/id{app[1]}"
+        if app[2]:
+            path += "?" + urlencode({"reviewId": app[2]})
+        return host, path
     if host.endswith('.stackexchange.com') or host in ('superuser.com', 'stackoverflow.com', 'askubuntu.com'):
         match = re.match(r'^/questions/(\d+)(?:/|$)', path)
         if match:

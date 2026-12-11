@@ -108,7 +108,7 @@ def _assess(root, plan, observation_files, review_path):
         observations.extend(capture["observations"])
     originals = OriginalCapture(fetch=capture_original_html)
     packet, coverage = prepare_observations(
-        plan, observations, refresh=originals.refresh, verify_index_hit=originals.verify_index_hit)
+        plan, observations, refresh=originals.refresh, verify_index_records=originals.verify_index_records)
     if review_path is not None:
         review = _load(review_path)
         if review.get("plan_sha256") != digest(plan):

@@ -14,7 +14,7 @@ _SEARCHES = (
     ("web-workaround", "WEB", '"대신 쓰고" "매번" 사용자 후기', "우회 방법과 남은 일"),
     ("naver-cafe", "NAVER_CAFE", '매번 불편 어떻게 관리하세요', "구체적인 질문과 불편"),
     ("naver-kin", "NAVER_KIN", '어떻게 하는 방법 필요한 기능', "하고 싶은 일과 해결 질문"),
-    ("app-review", "APP_REVIEW", '앱 리뷰 기능 있으면 좋겠어요 한국', "앱 사용자 요구"),
+    ("app-review", "APP_REVIEW", '한국 앱 리뷰 불편 있으면 좋겠어요 (site:apps.apple.com/kr/app OR site:play.google.com/store/apps/details)', "앱 사용자 요구"),
     ("contract", "CONTRACT", '외주 의뢰 구현 기능 자동화 프로젝트', "유료 발주 요청"),
 )
 _NAVER_SURFACES = {"NAVER_CAFE": ("tab.cafe.", "article"), "NAVER_KIN": ("tab.kin.", "kin")}
@@ -98,7 +98,7 @@ def _accept(report, item, identity, record, records, by_url):
 
 
 def prepare_observations(plan: dict, observations: list[dict], *, refresh=None,
-                         verify_index_hit=None) -> tuple[dict, dict]:
+                         verify_index_records=None) -> tuple[dict, dict]:
     if not isinstance(observations, list):
         raise ValueError("Expected a list of search observations")
     start, end = map(date.fromisoformat, plan["window"])
@@ -143,7 +143,7 @@ def prepare_observations(plan: dict, observations: list[dict], *, refresh=None,
             report["hits"].append(item)
             if record is not None:
                 _accept(report, item, url_identity, record, records, by_url)
-            elif (verify_index_hit is not None and method == "WEB_INDEX"
+            elif (verify_index_records is not None and method == "WEB_INDEX"
                   and attempt_status == "COMPLETE" and hit["access"] == "EXCERPT"):
                 index_queue.append((report, item, url_identity, hit))
 
@@ -152,14 +152,23 @@ def prepare_observations(plan: dict, observations: list[dict], *, refresh=None,
         if identity in by_url:
             item.update(reason="DUPLICATE", accepted_source_id=by_url[identity])
             continue
-        verified, reason = verify_index_hit(hit)
-        if verified is None:
+        verified, reason = verify_index_records(hit)
+        if not verified:
             item["reason"] = reason
             continue
-        checked, _, record = _record(verified, True, True, start, end, refresh=None)
-        item.update(checked, verification="PUBLIC_HTTP")
-        if record is not None:
-            _accept(report, item, identity, record, records, by_url)
+        expanded = verified[0]["id"] != hit["id"]
+        if expanded:
+            item.update(reason="REVIEW_COLLECTION", verification="PUBLIC_HTTP")
+        for original in verified:
+            checked, original_identity, record = _record(original, True, True, start, end, refresh=None)
+            checked["verification"] = "PUBLIC_HTTP"
+            destination = item
+            if expanded:
+                destination = {"discovered_url": hit["url"]}
+                report["hits"].append(destination)
+            destination.update(checked)
+            if record is not None:
+                _accept(report, destination, original_identity, record, records, by_url)
     return (
         {"as_of": plan["as_of"], "records": list(records.values())},
         {"plan_sha256": digest(plan), "window": plan["window"], "requests": reports,
