@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 from src.extraction.domestic_discovery import market_status
-from src.source_spike.fresh_integrated_discovery import canonical, digest
+from src.source_spike.fresh_integrated_discovery import app_store_identity, canonical, digest
 
 
 _SEARCHES = (
@@ -46,7 +46,14 @@ def _direct_surface(surface, method, url):
             or query.get("where", [""])[0] == tab)
 
 
-def _record(hit, direct, complete, start, end, refresh):
+def seen_original(url, seen_urls):
+    if canonical(url) not in seen_urls:
+        return False
+    app = app_store_identity(url)
+    return app is None or app[2] is not None
+
+
+def _record(hit, direct, complete, start, end, refresh, seen_urls):
     key = hit.get("id")
     url = hit.get("url")
     access = hit.get("access")
@@ -55,7 +62,9 @@ def _record(hit, direct, complete, start, end, refresh):
             or access not in ("ORIGINAL", "EXCERPT", "BLOCKED")):
         raise ValueError("Search hit requires a stable ID, HTTPS URL, and access status")
     report = {"id": key, "url": url, "access": access, "reason": None}
-    if access == "BLOCKED":
+    if seen_original(url, seen_urls):
+        report["reason"] = "SEEN_IN_PREVIOUS_RUN"
+    elif access == "BLOCKED":
         report["reason"] = "ACCESS_BLOCKED"
     elif not complete or not direct or access != "ORIGINAL":
         report["access"] = "EXCERPT"
@@ -98,7 +107,7 @@ def _accept(report, item, identity, record, records, by_url):
 
 
 def prepare_observations(plan: dict, observations: list[dict], *, refresh=None,
-                         verify_index_records=None) -> tuple[dict, dict]:
+                         verify_index_records=None, seen_urls=frozenset()) -> tuple[dict, dict]:
     if not isinstance(observations, list):
         raise ValueError("Expected a list of search observations")
     start, end = map(date.fromisoformat, plan["window"])
@@ -131,7 +140,7 @@ def prepare_observations(plan: dict, observations: list[dict], *, refresh=None,
         report = reports.setdefault(key, {**request, "method": method, "status": attempt_status,
                                           "attempts": [], "hits": [], "accepted_source_ids": []})
         receipt = {"method": method, "status": attempt_status, "search_url": url}
-        for field in ("search_queries", "reason"):
+        for field in ("search_queries", "reason", "excluded_hits", "replacement_status"):
             if field in observation:
                 receipt[field] = observation[field]
         report["attempts"].append(receipt)
@@ -139,12 +148,13 @@ def prepare_observations(plan: dict, observations: list[dict], *, refresh=None,
             report.update(method=method, status=attempt_status)
         for hit in hits:
             reopened = open_from_index and canonical(hit.get("url")) in indexed[key]
-            item, url_identity, record = _record(hit, direct or reopened, status == "COMPLETE", start, end, refresh)
+            item, url_identity, record = _record(hit, direct or reopened, status == "COMPLETE", start, end, refresh, seen_urls)
             report["hits"].append(item)
             if record is not None:
                 _accept(report, item, url_identity, record, records, by_url)
             elif (verify_index_records is not None and method == "WEB_INDEX"
-                  and attempt_status == "COMPLETE" and hit["access"] == "EXCERPT"):
+                  and attempt_status == "COMPLETE" and hit["access"] == "EXCERPT"
+                  and item["reason"] != "SEEN_IN_PREVIOUS_RUN"):
                 index_queue.append((report, item, url_identity, hit))
 
     # Prefer reviewed originals and their source IDs when both paths find the same URL.
@@ -160,7 +170,7 @@ def prepare_observations(plan: dict, observations: list[dict], *, refresh=None,
         if expanded:
             item.update(reason="REVIEW_COLLECTION", verification="PUBLIC_HTTP")
         for original in verified:
-            checked, original_identity, record = _record(original, True, True, start, end, refresh=None)
+            checked, original_identity, record = _record(original, True, True, start, end, None, seen_urls)
             checked["verification"] = "PUBLIC_HTTP"
             destination = item
             if expanded:

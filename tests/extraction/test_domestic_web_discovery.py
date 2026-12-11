@@ -78,3 +78,28 @@ def test_domain_original_opened_from_index_requires_same_request_hit():
     ])
     assert [row["id"] for row in packet["records"]] == ["opened"]
     assert coverage["requests"]["web-how"]["hits"][-1]["reason"] == "ORIGINAL_UNVERIFIED"
+
+
+def test_seen_app_listing_can_still_supply_an_unseen_review():
+    plan = discovery.build_search_plan(AS_OF)
+    listing = "https://apps.apple.com/kr/app/notes/id123"
+    old = listing + "?reviewId=101"
+    fresh = listing + "?reviewId=102"
+    seen = {("apps.apple.com", "/kr/app/id123"),
+            ("apps.apple.com", "/kr/app/id123?reviewId=101")}
+
+    def verify(_hit):
+        return [
+            {"id": key, "url": url, "access": "ORIGINAL", "role": "user", "market": "domestic",
+             "published_date": "2026-11-10", "summary": "기호 입력이 어렵습니다."}
+            for key, url in (("old", old), ("new", fresh))
+        ], None
+
+    packet, coverage = discovery.prepare_observations(plan, [
+        {"request_id": "app-review", "method": "WEB_INDEX", "status": "COMPLETE", "search_url": None,
+         "hits": [{"id": "app", "url": listing, "access": "EXCERPT"}]},
+    ], verify_index_records=verify, seen_urls=seen)
+    assert [row["id"] for row in packet["records"]] == ["new"]
+    assert [row["reason"] for row in coverage["requests"]["app-review"]["hits"]] == [
+        "REVIEW_COLLECTION", "SEEN_IN_PREVIOUS_RUN", None,
+    ]

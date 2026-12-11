@@ -31,6 +31,8 @@ python3 -m src.extraction.domestic_web_search_cli assess --run-dir NEW_OUTPUT \
 
 색인 결과 중 지원하는 공개 게시물은 실제 본문과 게시일을 확인한 뒤 V2에 전달한다. 네이버 카페·지식iN 직접 검색은 연결된 Chrome에서 수행하며, 브라우저 확인 결과도 함께 평가하려면 같은 검색 계획의 SHA-256에 연결된 관측을 `--observations VERIFIED_BROWSER.json`으로 추가한다. 독립 수요 근거를 검토했다면 같은 검색 계획의 해시와 검토자, 기존 V2 근거 배열을 담은 JSON을 `assess --source-review FILE`로 전달한다. 관측 구조와 확인 기준은 [국내 탐색 계획](docs/superpowers/plans/2026-12-07-domestic-web-discovery.md)에 있다. 확인한 원문만 국내 V2에 들어가며, 조회 범위와 실패는 `coverage.json`에 남는다.
 
+이전 국내 탐색 기록을 함께 쓸 때는 `plan --history-dir PAST_RUNS`로 이력을 연결한다. 검색 기록에는 제외된 URL도 남는다. 평가는 이미 본 개별 원문을 제외하고, 기존 후보와 작업 및 결과물이 같은 후보는 다음 조사 후보에서 건너뛴다. 이전에 본 앱 페이지에서도 새 리뷰는 수집할 수 있다.
+
 이미 검토한 국내 원문 묶음은 `python3 -m src.extraction.autonomous_discovery --market domestic --domestic-input REVIEWED_PACKET.json --out-dir NEW_OUTPUT`으로 분석할 수 있다.
 
 ## 시장 공백과 진입 기회

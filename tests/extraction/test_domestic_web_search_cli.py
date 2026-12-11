@@ -273,3 +273,192 @@ def test_app_listing_supplies_dated_review_documents_without_inflating_sources(t
     monkeypatch.setattr(cli, "capture_original_html", pages.__getitem__)
     monkeypatch.setattr(cli.domestic_discovery, "run", assess)
     assert cli.main(["assess", "--run-dir", str(run), "--observations", str(capture)]) == 0
+
+
+def test_repeat_run_skips_seen_original_before_refresh_and_selects_next_candidate(tmp_path, monkeypatch):
+    archive = tmp_path / "archive"
+    old = archive / "domestic-old"
+    old.mkdir(parents=True)
+    (old / "reviewed-packet.json").write_text(json.dumps({"records": [
+        {"id": "older", "url": "https://kin.naver.com/qna/detail.naver?docId=11"},
+    ]}))
+    (old / "assessment.json").write_text(json.dumps({"status": "REVIEW_QUEUE", "candidates": [
+        {"id": "old-case", "name": "계약서 PDF 빈 서명 필드 검출"},
+        {"id": "old-exact", "name": "인쇄물 해상도 검사"},
+    ]}, ensure_ascii=False))
+    run_dir = tmp_path / "run"
+    cli.main(["plan", "--as-of", AS_OF.isoformat(), "--out-dir", str(run_dir), "--history-dir", str(archive)])
+    plan = json.loads((run_dir / "search-plan.json").read_text())
+    hits = [
+        {"id": key, "url": f"https://kin.naver.com/qna/detail.naver?dirId=1&docId={doc}",
+         "access": "ORIGINAL", "published_date": "2026-11-11", "summary": "서명 칸 확인을 요청합니다.",
+         "role": "user"}
+        for key, doc in [("repeat-url", 11), ("new-url", 12)]
+    ]
+    capture = tmp_path / "browser.json"
+    capture.write_text(json.dumps({"plan_sha256": digest(plan), "observations": [
+        {"request_id": "naver-kin", "method": "DIRECT_BROWSER", "status": "COMPLETE",
+         "search_url": "https://search.naver.com/search.naver?where=kin", "hits": hits},
+    ]}))
+
+    def refresh(self, hit):
+        assert hit["id"] == "new-url"
+        return hit
+
+    def run(as_of, target, packet, *, lookback_days):
+        assert [row["id"] for row in json.loads(packet.read_text())["records"]] == ["new-url"]
+        assessment = target / "v2" / "assessment.json"
+        assessment.parent.mkdir(parents=True)
+        assessment.write_text(json.dumps({"candidates": [
+            {"id": "repeat-scope", "name": "PDF 계약 문서의 비어 있는 서명란 찾기", "decision": "HOLD"},
+            {"id": "repeat-name", "name": "인쇄물 해상도 검사", "decision": "HOLD"},
+            {"id": "next", "name": "계약서 서명란을 전자서명 필드로 변환", "decision": "HOLD"},
+        ]}))
+        return {"status": "REVIEW_COMPLETE"}
+
+    def compare(stage, items, prompt, schema):
+        assert stage == "domestic-seen-candidates"
+        assert [row["id"] for row in items["current"]] == ["repeat-scope", "next"]
+        prior = next(row for row in items["previous"] if row["name"] == "계약서 PDF 빈 서명 필드 검출")
+        return {"document_id": stage, "matches": [
+            {"current_id": "repeat-scope", "previous_id": prior["id"], "reason": "같은 빈 서명란을 찾습니다."},
+        ]}
+
+    monkeypatch.setattr(cli.OriginalCapture, "refresh", refresh)
+    monkeypatch.setattr(cli.domestic_discovery, "run", run)
+    monkeypatch.setattr(cli, "_compare_candidates", compare)
+    assert cli.main(["assess", "--run-dir", str(run_dir), "--observations", str(capture)]) == 0
+    coverage = json.loads((run_dir / "coverage.json").read_text())
+    assert coverage["requests"]["naver-kin"]["hits"][0]["reason"] == "SEEN_IN_PREVIOUS_RUN"
+    selection = json.loads((run_dir / "candidate-selection.json").read_text())
+    assert selection["next_candidate"]["id"] == "next"
+    assert {row["id"]: row["method"] for row in selection["excluded"]} == {
+        "repeat-scope": "SAME_WORK", "repeat-name": "SAME_NAME",
+    }
+    assert not (old / "candidate-selection.json").exists()
+
+
+def test_index_search_retries_when_only_seen_originals_are_returned(monkeypatch):
+    plan = build_search_plan(AS_OF)
+    plan["requests"] = plan["requests"][:1]
+    old = "https://okky.kr/articles/11"
+    new = "https://okky.kr/articles/12"
+    calls = []
+
+    def searched(command, **kwargs):
+        payload = json.loads(command[-1].split("\n")[-1])
+        calls.append(payload)
+        url = old if len(calls) == 1 else new
+        events = [
+            {"type": "item.completed", "item": {"type": "web_search",
+              "action": {"type": "search", "query": f"작업 불편 {len(calls)}"}}},
+            {"type": "item.completed", "item": {"type": "agent_message",
+              "text": json.dumps({"results": [{"url": url}]})}},
+        ]
+        return CompletedProcess(command, 0, stdout="\n".join(map(json.dumps, events)), stderr="")
+
+    monkeypatch.setattr(cli.subprocess, "run", searched)
+    [row] = cli.run_index_search(plan, seen_urls={("okky.kr", "/articles/11")})
+    assert calls[1]["excluded_urls"] == [old]
+    assert [hit["url"] for hit in row["hits"]] == [new]
+    assert [hit["url"] for hit in row["excluded_hits"]] == [old]
+    assert row["search_queries"] == ["작업 불편 1", "작업 불편 2"]
+
+
+def test_legacy_history_and_previous_run_snapshot_are_reused(tmp_path):
+    from src.extraction.domestic_discovery_history import snapshot
+
+    old = tmp_path / "domestic-older"
+    old.mkdir()
+    (old / "exclusion-history.json").write_text(json.dumps({
+        "history": {"reviewed_source_urls": ["https://okky.kr/articles/12?from=search"],
+                    "attempts": [{"need": "서명란 검수"}]},
+        "original_url_receipts": {"https://okky.kr/articles/13": ["run"]},
+    }))
+    (old / "broad").mkdir()
+    (old / "broad/exclusion-history.json").write_text(json.dumps({
+        "prior_source_urls": ["https://okky.kr/articles/14?from=search"],
+        "previous_need_names": ["서명 날짜 정렬"],
+    }))
+    (old / "web-observations.json").write_text(json.dumps({"observations": [
+        {"hits": [{"url": "https://okky.kr/articles/15"}]},
+    ]}))
+    previous = snapshot(tmp_path)
+    assert not previous["unreadable"]
+    assert {tuple(row["identity"]) for row in previous["normalized_urls"]} == {
+        ("okky.kr", f"/articles/{idx}") for idx in range(12, 16)
+    }
+    assert {row["name"] for row in previous["candidate_names"]} == {"서명란 검수", "서명 날짜 정렬"}
+    output = tmp_path / "other-run-name"
+    output.mkdir()
+    (output / "discovery-history.json").write_text(json.dumps(previous))
+    (output / "reviewed-packet.json").write_text(json.dumps({"records": [
+        {"url": "https://okky.kr/articles/16"},
+    ]}))
+    following = snapshot(tmp_path)
+    assert ["okky.kr", "/articles/16"] in [row["identity"] for row in following["normalized_urls"]]
+
+
+def test_assessment_finishes_without_v2_if_all_reviewed_originals_are_seen(tmp_path, monkeypatch):
+    archive = tmp_path / "archive"
+    old = archive / "domestic-old"
+    old.mkdir(parents=True)
+    url = "https://cafe.naver.com/market/12"
+    (old / "reviewed-packet.json").write_text(json.dumps({"records": [{"url": url}]}))
+    run_dir = archive / "second-run"
+    cli.main(["plan", "--as-of", AS_OF.isoformat(), "--out-dir", str(run_dir), "--history-dir", str(archive)])
+    plan = json.loads((run_dir / "search-plan.json").read_text())
+    capture = tmp_path / "browser.json"
+    capture.write_text(json.dumps({"plan_sha256": digest(plan), "observations": [
+        {"request_id": "naver-cafe", "method": "DIRECT_BROWSER", "status": "COMPLETE",
+         "search_url": "https://search.naver.com/search.naver?where=article",
+         "hits": [{"id": "old", "url": url, "access": "ORIGINAL"}]},
+    ]}))
+    review = tmp_path / "source-review.json"
+    review.write_text(json.dumps({
+        "plan_sha256": digest(plan), "reviewer": "source review",
+        "evidence": [{"document_id": "old", "kind": "problem", "quote": "Known evidence"}],
+    }))
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("V2 received a previously seen original")
+
+    monkeypatch.setattr(cli.domestic_discovery, "run", unexpected)
+    assert cli.main(["assess", "--run-dir", str(run_dir), "--observations", str(capture),
+                     "--source-review", str(review)]) == 1
+    assert json.loads((run_dir / "result.json").read_text())["status"] == "NO_SEED_SOURCES"
+
+
+def test_failed_candidate_comparison_retries_without_restarting_v2(tmp_path, monkeypatch):
+    from src.extraction.domestic_discovery_history import _SCHEMA
+
+    assert _SCHEMA["properties"]["document_id"]["type"] == "string"
+    archive = tmp_path / "archive"
+    old = archive / "domestic-old"
+    old.mkdir(parents=True)
+    (old / "assessment.json").write_text(json.dumps({"status": "REVIEW_QUEUE", "candidates": [
+        {"name": "캡처 직후 선택한 폴더에 스크린샷 저장"},
+    ]}))
+    run_dir = tmp_path / "run"
+    cli.main(["plan", "--as-of", AS_OF.isoformat(), "--out-dir", str(run_dir), "--history-dir", str(archive)])
+    old_result = b'{"status":"REVIEW_COMPLETE","selection_status":"INCOMPLETE"}'
+    (run_dir / "result.json").write_bytes(old_result)
+    review = {"candidates": [
+        {"id": "previous", "name": "캡처 직후 선택한 폴더에 스크린샷 저장", "decision": "HOLD"},
+        {"id": "new", "name": "퀵패널 밝기 조절 범위 설정", "decision": "HOLD"},
+    ]}
+    monkeypatch.setattr(cli.cross_source_discovery, "completed_run_inputs",
+                        lambda root: (None, None, review))
+
+    def compare(stage, items, prompt, schema):
+        assert [row["id"] for row in items["current"]] == ["new"]
+        return {"document_id": stage, "matches": []}
+
+    def no_v2(*args, **kwargs):
+        raise AssertionError("V2 should not restart during candidate selection")
+
+    monkeypatch.setattr(cli.domestic_discovery, "run", no_v2)
+    monkeypatch.setattr(cli, "_compare_candidates", compare)
+    assert cli.main(["select", "--run-dir", str(run_dir)]) == 0
+    assert json.loads((run_dir / "candidate-selection.json").read_text())["next_candidate"]["id"] == "new"
+    assert (run_dir / "result.json").read_bytes() == old_result
