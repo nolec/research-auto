@@ -113,7 +113,9 @@ def _cluster_not_productizable(observations: Sequence[Mapping[str, object]]) -> 
     return False in values
 
 
-def _conservative_group_count(observations: Sequence[Mapping[str, object]]) -> int:
+def _conservative_groups(
+    observations: Sequence[Mapping[str, object]],
+) -> list[list[Mapping[str, object]]]:
     """Merge fixture evidence whenever an independence signal overlaps.
 
     A shared author, supplied source group, thread/event/window key, or identical
@@ -149,14 +151,21 @@ def _conservative_group_count(observations: Sequence[Mapping[str, object]]) -> i
             ),
             ("quote", " ".join(_require_string(evidence.get("quote"), "quote").casefold().split())),
         ]
-        for field in ("thread_key", "event_key", "time_window_key"):
+        for field in ("thread_key", "event_key", "time_window_key", "app_review_source"):
             value = observation.get(field)
             if isinstance(value, str) and value:
                 markers.append((field, value))
         for marker in markers:
             previous = seen.setdefault(marker, index)
             union(index, previous)
-    return len({find(index) for index in range(len(candidates))})
+    groups: dict[int, list[Mapping[str, object]]] = {}
+    for index, observation in enumerate(candidates):
+        groups.setdefault(find(index), []).append(observation)
+    return list(groups.values())
+
+
+def _conservative_group_count(observations: Sequence[Mapping[str, object]]) -> int:
+    return len(_conservative_groups(observations))
 
 
 def _build_card(problem_key: str, observations: Sequence[Mapping[str, object]]) -> dict[str, object]:

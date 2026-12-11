@@ -91,6 +91,9 @@ def _record(hit, direct, complete, start, end, refresh, seen_urls):
             for field in ("posted_budget", "context", "followup"):
                 if field in hit:
                     record[field] = hit[field]
+            for field in ("thread_key", "event_key", "time_window_key"):
+                if isinstance(hit.get(field), str) and hit[field].strip():
+                    record[field] = hit[field]
             return report, identifier, record
     return report, identifier, None
 
@@ -153,6 +156,7 @@ def prepare_observations(plan: dict, observations: list[dict], *, refresh=None,
             if record is not None:
                 _accept(report, item, url_identity, record, records, by_url)
             elif (verify_index_records is not None and method == "WEB_INDEX"
+                  and request["purpose"] not in {"PRODUCT", "PROVIDER"}
                   and attempt_status == "COMPLETE" and hit["access"] == "EXCERPT"
                   and item["reason"] != "SEEN_IN_PREVIOUS_RUN"):
                 index_queue.append((report, item, url_identity, hit))

@@ -1,0 +1,280 @@
+{
+  "transit": {
+    "source_run": "artifacts/extraction/calibration/audit-local/domestic-market-transit-card-20261208",
+    "packet_file_sha256": "629d57d1f0bd552a04b1754f916048e0cc8964e5f90ee4d31baa1a60d31e2b38",
+    "window": [
+      "2026-09-10",
+      "2026-12-08"
+    ],
+    "seed_id": "play:tmoney:20261203",
+    "label_rationale": "기존에 충전한 선불 잔액을 카드 갱신이나 기기 변경 이후에도 회수해 쓸 수 있어야 한다.",
+    "records": [
+      {
+        "context": "사용자가 의도하지 않은 선불 교통카드가 결제에 쓰이고 후불형으로 전환되지 않는 문제. 기존 선불 잔액을 새 카드로 이전해 달라는 내용은 아님.",
+        "id": "kin:495187187",
+        "market": "domestic",
+        "published_date": "2026-09-16",
+        "role": "user",
+        "summary": "연동해둔 후불형 결제로 넘어가지 않습니다.",
+        "url": "https://kin.naver.com/qna/detail.naver?dirId=40107&docId=495187187"
+      },
+      {
+        "context": "갤럭시에서 아이폰으로 이동. 같은 티머니 계정의 사용기록과 K-패스 연동은 남았으나 새 카드가 발급되어 기존 선불 잔액을 쓸 수 없어 가져오는 방법을 질문. 원문의 답변은 제안이며 성공 여부 미확인. 공개 작성자가 비공개로 표시되어 확인된 작성자 단위 집계에서는 제외.",
+        "id": "kin:495626315",
+        "market": "domestic",
+        "published_date": "2026-10-20",
+        "role": "user",
+        "summary": "모바일 티머니 아이폰에서 새로 로그인하니까 다른 카드로 바뀌고 안에 잔액도 없어졌네요",
+        "url": "https://kin.naver.com/qna/detail.naver?dirId=81201&docId=495626315"
+      },
+      {
+        "context": "앱 업데이트 후 새 유심 카드번호가 표시되고, 기존 선불 잔액을 옮기지 못했다는 사용자. 결제·환불 증빙 없음. 이 앱 URL을 하나의 사례로만 사용.",
+        "id": "play:tmoney:20261203",
+        "market": "domestic",
+        "published_date": "2026-12-03",
+        "role": "user",
+        "summary": "기존 유심 교통카드에 충전해놓은 금액이 새로 만들어진 카드번호에 이관이 되지 않았으며",
+        "url": "https://play.google.com/store/apps/details?hl=ko&id=com.lgt.tmoney"
+      },
+      {
+        "context": "월렛과 모바일티머니의 카드 등록 상태가 달라 하차할 때 카드가 바뀐 사례. 카드 동기화 및 탑승 태그 오류이며 기존 선불 잔액의 이관 실패나 미환불의 직접 근거는 아님.",
+        "id": "samsung:6b0d168784acbb63d290c1de",
+        "market": "domestic",
+        "published_date": "2026-11-30",
+        "role": "user",
+        "summary": "새 카드이기 때문에 당연히 하차 태그 불가",
+        "url": "https://community.samsung.com/kr/conversations/samsung-wallet/431748/6b0d168784acbb63d290c1de"
+      },
+      {
+        "context": "별도 삼성 멤버스 이용자가 티머니 선불 교통카드 이용 상태에서 삼성월렛 삭제·재등록을 했으나 기존 선불 잔액이 표시되지 않아 복구 또는 환불을 문의함. 공식 담당자는 동일 USIM에서 맞는 저장 유형으로 다시 발급, 이후에도 미확인 시 티머니 문의를 안내. 안내 이후 실제 환불과 복구 결과는 공개되지 않음.",
+        "id": "samsung:6b1220c581c0f408fb555973",
+        "market": "domestic",
+        "published_date": "2026-12-04",
+        "role": "user",
+        "summary": "삭제 후 재등록을 진행하면서 기존 선불 잔액이 사라졌는데",
+        "url": "https://community.samsung.com/kr/conversations/samsung-wallet/4045de/6b1220c581c0f408fb555973"
+      }
+    ],
+    "reviewed_evidence": [
+      {
+        "author_hash": "04e2c729282fadf7640019c8742070333e619a3af98c9c17e843f128b64a4447",
+        "community": "samsung-members",
+        "confidence": 1,
+        "document_id": "samsung:6b1220c581c0f408fb555973",
+        "evidence_group_id": "samsung:6b1220c581c0f408fb555973",
+        "evidence_id": "samsung:6b1220c581c0f408fb555973-problem",
+        "interpretation": "별도 커뮤니티 이용자가 월렛에서 앱 안내대로 카드 재발급 이후 잔액이 사라졌다고 보고. 최종 회수 여부 미확인.",
+        "kind": "problem",
+        "published_at": "2026-12-04T00:00:00+09:00",
+        "quote": "삭제 후 재등록을 진행하면서 기존 선불 잔액이 사라졌는데",
+        "source_url": "https://community.samsung.com/kr/conversations/samsung-wallet/4045de/6b1220c581c0f408fb555973"
+      },
+      {
+        "author_hash": "c948491c33cab4c63519f1d00c17e23d86b657a7d50d9888c7c8607e05f33d4f",
+        "community": "google-play-kr",
+        "confidence": 1,
+        "document_id": "play:tmoney:20261203",
+        "evidence_group_id": "play:tmoney:20261203",
+        "evidence_id": "play:tmoney:20261203-problem",
+        "interpretation": "공개 리뷰를 다시 확인. 앱 업데이트 후 새 카드 번호가 표시되고 이미 충전했던 잔액을 옮기거나 앱에서 환불하지 못했다고 보고. 기기나 유심의 물리 교체 여부는 확인되지 않음.",
+        "kind": "problem",
+        "published_at": "2026-12-03T00:00:00+09:00",
+        "quote": "기존 유심 교통카드에 충전해놓은 금액이 새로 만들어진 카드번호에 이관이 되지 않았으며",
+        "source_url": "https://play.google.com/store/apps/details?hl=ko&id=com.lgt.tmoney"
+      }
+    ],
+    "expected_same_need_ids": [
+      "kin:495626315",
+      "samsung:6b1220c581c0f408fb555973"
+    ],
+    "negative_ids": [
+      "kin:495187187",
+      "samsung:6b0d168784acbb63d290c1de"
+    ],
+    "expected_independent_ids": [
+      "samsung:6b1220c581c0f408fb555973"
+    ],
+    "baseline": {
+      "v2_decision": "HOLD",
+      "market_status": "UNKNOWN",
+      "matched_new_demand_ids": []
+    }
+  },
+  "testing": {
+    "source_run": "artifacts/extraction/calibration/audit-local/domestic-market-refresh-20261208/followup",
+    "packet_file_sha256": "db28f433a04de0c0601d58487fa7ff2ff090d2bef78f3a8b19aed9dabbd93b50",
+    "window": [
+      "2026-09-10",
+      "2026-12-08"
+    ],
+    "seed_id": "inflearn:1892823",
+    "label_rationale": "비공개 테스트 도중 참여자가 이탈해 시험 기간을 다시 시작해야 하는 일을 피한다.",
+    "records": [
+      {
+        "context": "개발자의 직접 경험. 참여자가 빠진 사실을 늦게 알고 테스트 기간을 다시 셈. 이후 실제 테스트 참여·피드백을 조율하는 자체 앱을 공개. 독립 구매 증거는 아님.",
+        "id": "inflearn:1892823",
+        "market": "domestic",
+        "published_date": "2026-11-16",
+        "role": "user",
+        "summary": "12명을 모으는 것보다 14일 동안 빠지지 않게 하는 게 더 어려웠어요.",
+        "url": "https://www.inflearn.com/chats/1892823/%EB%B9%84%EA%B3%B5%EA%B0%9C-%ED%85%8C%EC%8A%A4%ED%8A%B8-12%EB%AA%85-14%EC%9D%BC-%EB%8B%A4%EB%93%A4-%ED%85%8C%EC%8A%A4%ED%84%B0%EB%8A%94-%EC%96%B4%EB%96%BB%EA%B2%8C-%EB%AA%A8%EC%9C%BC%EC%85%A8%EB%82%98%EC%9A%94-%EA%B0%9C%EB%B0%9C%EC%9E%90-%ED%92%88%EC%95%97%EC%9D%B4-%EC%95%B1%EC%9D%84-%EB%A7%8C%EB%93%A4%EC%97%88%EC%96%B4%EC%9A%94"
+      },
+      {
+        "context": "반려동물 돌봄 앱 개인 개발자의 실제 테스트 모집. 초기 인원 부족 사례로 중도 이탈이나 초기화가 확인된 사례는 아님.",
+        "id": "okky:1567444",
+        "market": "domestic",
+        "published_date": "2026-11-19",
+        "role": "user",
+        "summary": "지금 4명이라 8명이 더 필요합니다.",
+        "url": "https://okky.kr/articles/1567444?tag=flutter"
+      },
+      {
+        "context": "별도 개발자가 지인·커뮤니티에서 모은 참여자가 중도 이탈해 다시 시작한 직접 경험. 지역 커뮤니티에 자신의 새 상호 테스트 앱을 소개했으며 첫 팀은 아직 모이지 않았다고 설명. 기존 인프런 창작자와 계정 및 운영 방식이 다름. 결제 없음.",
+        "id": "okky:1567948",
+        "market": "domestic",
+        "published_date": "2026-11-27",
+        "role": "user",
+        "summary": "6일째쯤 누가 빠져서 다시 시작한 적이 있습니다.",
+        "url": "https://cdn.okky.kr/articles/1567948"
+      },
+      {
+        "context": "국내 개발자 커뮤니티의 별도 댓글 작성자. Testers Community로 비공개 테스트 참여 조건을 채우는 데 도움을 받았고 출시 경험도 보고. 대부분 설치 후 가끔 쓰는 수준이어서 실질적 피드백은 별도 대상이 낫다고 설명. 무료·유료 이용 구분과 지급은 미확인. 원글과 같은 스레드이므로 독립 수요를 중복 집계하지 않음.",
+        "id": "reddit:devdang:19t9lm7x8fyma",
+        "market": "domestic",
+        "published_date": "2026-11-27",
+        "role": "user",
+        "summary": "진짜 피드백은 지인이나 관심 있는 분들한테 따로 받는 게 낫더라고요.",
+        "url": "https://www.reddit.com/r/devDang/comments/1y5wh4w/comment/19t9lm7x8fyma/"
+      },
+      {
+        "context": "국내 개발자 커뮤니티의 한국어 게시글. 1인 개발자가 지인으로 목표 인원을 확보하지 못해 초기 모집 중. 정산이나 중도 이탈은 확인되지 않음.",
+        "id": "reddit:devdang:1y5wh4w",
+        "market": "domestic",
+        "published_date": "2026-11-26",
+        "role": "user",
+        "summary": "지금 제일 어려운 건 의외로 개발이 아니라 테스터입니다.",
+        "url": "https://www.reddit.com/r/devDang/comments/1y5wh4w/"
+      }
+    ],
+    "reviewed_evidence": [
+      {
+        "author_hash": "2ea028da452a697e357d433a373072ff23fe63fd85937d1dc196c63496379cd4",
+        "community": "inflearn",
+        "confidence": 1,
+        "document_id": "inflearn:1892823",
+        "evidence_group_id": "inflearn:1892823",
+        "evidence_id": "inflearn:1892823-problem",
+        "interpretation": "기준 개발자가 참여 이탈을 늦게 발견해 비공개 테스트 일수를 다시 센 직접 경험.",
+        "kind": "problem",
+        "published_at": "2026-11-16T00:00:00+09:00",
+        "quote": "12명을 모으는 것보다 14일 동안 빠지지 않게 하는 게 더 어려웠어요.",
+        "source_url": "https://www.inflearn.com/chats/1892823/%EB%B9%84%EA%B3%B5%EA%B0%9C-%ED%85%8C%EC%8A%A4%ED%8A%B8-12%EB%AA%85-14%EC%9D%BC-%EB%8B%A4%EB%93%A4-%ED%85%8C%EC%8A%A4%ED%84%B0%EB%8A%94-%EC%96%B4%EB%96%BB%EA%B2%8C-%EB%AA%A8%EC%9C%BC%EC%85%A8%EB%82%98%EC%9A%94-%EA%B0%9C%EB%B0%9C%EC%9E%90-%ED%92%88%EC%95%97%EC%9D%B4-%EC%95%B1%EC%9D%84-%EB%A7%8C%EB%93%A4%EC%97%88%EC%96%B4%EC%9A%94"
+      },
+      {
+        "author_hash": "fd3afde62a125451503ae4893a80d35d1401ccb150a1dc62e9a917e2b6b82443",
+        "community": "okky",
+        "confidence": 1,
+        "document_id": "okky:1567948",
+        "evidence_group_id": "okky:1567948",
+        "evidence_id": "okky:1567948-problem",
+        "interpretation": "다른 프로젝트에서 테스트 중 6일째 무렵 참여자가 이탈해 처음부터 진행한 별도 사례.",
+        "kind": "problem",
+        "published_at": "2026-11-27T00:00:00+09:00",
+        "quote": "6일째쯤 누가 빠져서 다시 시작한 적이 있습니다.",
+        "source_url": "https://cdn.okky.kr/articles/1567948"
+      }
+    ],
+    "expected_same_need_ids": [
+      "okky:1567948"
+    ],
+    "negative_ids": [
+      "okky:1567444",
+      "reddit:devdang:19t9lm7x8fyma",
+      "reddit:devdang:1y5wh4w"
+    ],
+    "expected_independent_ids": [
+      "okky:1567948"
+    ],
+    "baseline": {
+      "v2_decision": "HOLD",
+      "market_status": "COVERED",
+      "matched_new_demand_ids": []
+    }
+  },
+  "holdout": {
+    "source_run": "artifacts/extraction/calibration/audit-local/domestic-market-next-20261208",
+    "packet_file_sha256": "0407ed2652f4851fbd169ec2f34c657b7cc878dd3e2c58a1a11ba004a3476c50",
+    "window": [
+      "2026-09-10",
+      "2026-12-08"
+    ],
+    "seed_id": "tistory:ddunjae-fullstack:44",
+    "label_rationale": "정기 데이터 처리에서 업스트림 배치 지연으로 다운스트림의 처리와 게시가 영향을 받는 문제. 값의 품질 검사와 구분한다.",
+    "records": [
+      {
+        "context": "운영자가 정기 DW 적재·게시를 직접 개선한 사례. 적재가 끝나기 전에 정시 변환이 시작돼 이전 데이터가 나갔다. 중국 판매 시트 적재에 37~54분 걸린 날도 있었다. 데이터 도착 여부, 재처리 순서, 복구 규칙을 사내에서 설계해 Airflow·Dataform과 함께 적용했다. 관리형 Airflow는 비교했지만 선택하지 않았다. 지급·외부 발주 기록은 없다.",
+        "id": "tistory:ddunjae-fullstack:44",
+        "market": "domestic",
+        "published_date": "2026-11-19",
+        "role": "user",
+        "summary": "일본 마켓 광고 데이터는 첫 wave보다 매일 27분 늦게 도착했다(14일 중 14일).",
+        "url": "https://ddunjae-fullstack.tistory.com/44"
+      },
+      {
+        "context": "외부 수집 파이프라인 자료. 작업 상태가 성공이어도 결과값 품질은 별도 검사해야 한다는 개발자 경험과 설명. 예시 수치가 실운영에서 실제 발생했다는 증거는 부족하며 반복 장애 대응 외주나 지급 기록은 없다.",
+        "id": "tistory:kwin0825:174",
+        "market": "domestic",
+        "published_date": "2026-10-05",
+        "role": "user",
+        "summary": "데이터베이스 적재까지 완료됐기 때문에 Airflow에서도 Task는 success 상태였다.",
+        "url": "https://kwin0825.tistory.com/174"
+      },
+      {
+        "context": "토스 데이터 웨어하우스 팀의 내부 운영 사례. 중앙 Airflow에서 배치 지연이 다른 팀으로 전파, 도메인별로 분리. dbt 기본 기능으로 표현하지 못한 Spark 작업과 다른 클러스터 테이블 도착 대기는 내부 래퍼로 보완. 전환 중 3주간 기존·신규 결과를 나란히 비교. 해당 사례는 진행 경과의 90일 내 공개일 기준이며 일부 작업은 그 이전에 시작했다. 지급·외부 발주 기록은 없다.",
+        "id": "tosstech:dw-airflow-migration",
+        "market": "domestic",
+        "published_date": "2026-10-16",
+        "role": "user",
+        "summary": "한 도메인의 배치가 몰리면 다른 도메인의 배치까지 밀렸고",
+        "url": "https://toss.tech/article/dw-airflow-migration"
+      }
+    ],
+    "reviewed_evidence": [
+      {
+        "author_hash": "596319f385dae9ff88565a8be7cc384e7ff9cd159ed001769e83a82307c2b320",
+        "community": "toss-tech",
+        "confidence": 1,
+        "document_id": "tosstech:dw-airflow-migration",
+        "evidence_group_id": "tosstech:dw-airflow-migration",
+        "evidence_id": "tosstech:dw-airflow-migration-problem",
+        "interpretation": "서로 다른 도메인의 적재 지연이 전파된 별도 조직의 운영 사례. 사내에서 분리와 의존성 자동화를 구현.",
+        "kind": "problem",
+        "published_at": "2026-10-16T00:00:00+09:00",
+        "quote": "한 도메인의 배치가 몰리면 다른 도메인의 배치까지 밀렸고",
+        "source_url": "https://toss.tech/article/dw-airflow-migration"
+      },
+      {
+        "author_hash": "d2484a1cbe22ae9dcf6b2c2d9a4a2333ffb805d6a2830e74de2b01de6a49d7e3",
+        "community": "tistory-data-engineering",
+        "confidence": 1,
+        "document_id": "tistory:ddunjae-fullstack:44",
+        "evidence_group_id": "tistory:ddunjae-fullstack:44",
+        "evidence_id": "tistory:ddunjae-fullstack:44-problem",
+        "interpretation": "정기 운영 중 입력 도착 지연으로 게시 데이터가 오래된 독립 사례. 사내 보완 후 정상화.",
+        "kind": "problem",
+        "published_at": "2026-11-19T00:00:00+09:00",
+        "quote": "일본 마켓 광고 데이터는 첫 wave보다 매일 27분 늦게 도착했다(14일 중 14일).",
+        "source_url": "https://ddunjae-fullstack.tistory.com/44"
+      }
+    ],
+    "expected_same_need_ids": [
+      "tosstech:dw-airflow-migration"
+    ],
+    "negative_ids": [
+      "tistory:kwin0825:174"
+    ],
+    "expected_independent_ids": [
+      "tosstech:dw-airflow-migration"
+    ]
+  }
+}

@@ -35,6 +35,24 @@ python3 -m src.extraction.domestic_web_search_cli assess --run-dir NEW_OUTPUT \
 
 이미 검토한 국내 원문 묶음은 `python3 -m src.extraction.autonomous_discovery --market domestic --domestic-input REVIEWED_PACKET.json --out-dir NEW_OUTPUT`으로 분석할 수 있다.
 
+## 국내 후속 탐색
+
+완료된 국내 탐색 결과를 넘기면 모델이 해결 여부가 불확실한 필요 하나를 골라 국내 웹, 네이버 카페·지식iN, 기존 제품, 서비스 공급자 검색어를 정한다. 기존 시장 결과에서 확인된 해결 사례는 건너뛴다.
+
+```sh
+python3 -m src.extraction.domestic_web_search_cli follow-up --seed-run ORIGINAL_RUN --out-dir FOLLOWUP
+python3 -m src.extraction.domestic_web_search_cli web --run-dir FOLLOWUP
+python3 -m src.extraction.domestic_web_search_cli assess --run-dir FOLLOWUP \
+  --observations FOLLOWUP/web-observations.json --observations VERIFIED_BROWSER.json
+python3 -m src.extraction.domestic_web_search_cli market --run-dir FOLLOWUP --supply-review SUPPLY_REVIEW.json
+```
+
+연결된 브라우저로 계획의 네이버 검색을 실행하고, 웹 색인 후보의 본문은 원문에서 확인한다. 이전 실행에서 본 주소는 발견 기록에는 남고 V2에 다시 추가되지 않는다. `market-followup.json`은 기존 원문과 같은 V2 그룹에 붙은 새 수요, 다른 그룹에 남은 수요, 공급 공백 판정을 따로 보여준다.
+
+같은 V2 작업과 연결된 새 독립 사례가 없으면 `market`에 `--seed-run ORIGINAL_RUN --next-out-dir NEXT_RUN`을 함께 줘 다음 후보 선정과 웹 검색을 바로 시작한다. 이미 완료된 후속 실행을 기준으로 넘어갈 때는 `next --seed-run ORIGINAL_RUN --previous-run FOLLOWUP --out-dir NEXT_RUN`을 사용한다. 조사한 후보와 이미 본 원문은 후속 실행에도 전달하고, 같은 범위의 독립 사례가 확인되면 후보를 전환하지 않는다. 원문 확인과 네이버 직접 검색은 다음 계획에 맞춰 연결된 브라우저에서 진행한다.
+
+공급 검토 파일은 `plan_sha256`과 `observations` 배열을 담는다. 각 검토는 공급 검색에서 수집된 원문의 `source_id`, `purpose`(`PRODUCT`, `PROVIDER` 또는 수요 검색에서 확인된 사용자 사례의 `WORKAROUND`), 본문에서 확인한 `quote`, 비교 범위 `scope_match`, `outcome`, `evidence_kind`를 쓴다. 같은 기존 대안의 부분 제공과 남은 필요를 연결하려면 양쪽에 같은 `alternative_key`와 사용 사례의 `remaining_outcome`이 필요하다. 근거가 없으면 빈 관측 배열로 시장 판정을 실행할 수 있다.
+
 ## 시장 공백과 진입 기회
 
 국내 실행의 교차 출처 결과(`v2-run/v2/`)에서 공급 조사 요청을 만든다. 검토 조건을 별도로 적용한 경우 `plan`에 `--reviewed-run CHECKED_OUTPUT`을 함께 지정할 수 있다.

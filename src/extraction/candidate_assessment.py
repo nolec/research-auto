@@ -24,9 +24,15 @@ MAX_INITIAL_COST_KRW = 500_000
 _EVIDENCE_SCHEMA = json.loads((Path(__file__).resolve().parents[2] / 'schemas/evidence.schema.json').read_text())
 
 
-def _unit(record):
-    if record["role"] == "user" and (app := app_store_identity(record["url"])) and app[2]:
+def app_review_source(record):
+    if record.get("role") == "user" and (app := app_store_identity(record["url"])) and app[2]:
         return app[:2]
+    return None
+
+
+def _unit(record):
+    if app := app_review_source(record):
+        return app
     procedure = record.get('source_procedure_id')
     return f"{record['url'].split('/')[2]}:{procedure}" if procedure else canonical(record['url'])
 
