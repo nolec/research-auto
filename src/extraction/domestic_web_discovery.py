@@ -20,16 +20,35 @@ _SEARCHES = (
 _NAVER_SURFACES = {"NAVER_CAFE": ("tab.cafe.", "article"), "NAVER_KIN": ("tab.kin.", "kin")}
 
 
-def build_search_plan(as_of: date, lookback_days: int = 90) -> dict:
+_EVERYDAY_QUERIES = {
+    "web-need": ('"있으면 좋겠다" OR "있었으면 좋겠어요" 커뮤니티', "생활에서 바라는 기능과 결과"),
+    "web-how": ('"방법 없나요" OR "어떻게 하세요" 일상 커뮤니티', "아직 방법을 못 찾은 생활 질문"),
+    "web-workaround": ('"매번 직접" OR "하나씩 옮겨" 일상 후기', "생활에서 반복하는 수작업과 우회 방법"),
+    "naver-cafe": ('있으면 좋겠다 일상', "카페에서 바라는 기능과 생활 경험"),
+    "naver-kin": ('있었으면 좋겠어요 방법', "지식iN에서 찾는 기능과 해결 방법"),
+    "app-review": ('"있으면 좋겠어요" OR "있었으면" (site:apps.apple.com/kr/app OR site:play.google.com/store/apps/details)', "앱에서 바라는 기능"),
+}
+
+
+def build_search_plan(as_of: date, lookback_days: int = 90, *,
+                      profile: str = "baseline", request_limit: int | None = None) -> dict:
     if type(lookback_days) is not int or lookback_days < 1:
         raise ValueError("lookback_days must be a positive integer")
+    if profile not in ("baseline", "everyday"):
+        raise ValueError("Unknown domestic search profile")
+    if request_limit is not None and (type(request_limit) is not int or request_limit < 1):
+        raise ValueError("request_limit must be a positive integer")
     start = as_of - timedelta(days=lookback_days - 1)
-    return {
-        "as_of": as_of.isoformat(),
-        "window": [start.isoformat(), as_of.isoformat()],
-        "requests": [{"id": key, "surface": surface, "query": query, "purpose": purpose}
-                     for key, surface, query, purpose in _SEARCHES],
-    }
+    overrides = _EVERYDAY_QUERIES if profile == "everyday" else {}
+    requests = []
+    for key, surface, query, purpose in _SEARCHES[:request_limit]:
+        query, purpose = overrides.get(key, (query, purpose))
+        requests.append({"id": key, "surface": surface, "query": query, "purpose": purpose})
+    plan = {"as_of": as_of.isoformat(), "window": [start.isoformat(), as_of.isoformat()],
+            "requests": requests}
+    if profile != "baseline" or request_limit is not None:
+        plan["profile"] = profile
+    return plan
 
 
 def _direct_surface(surface, method, url):

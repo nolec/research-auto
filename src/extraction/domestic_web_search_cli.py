@@ -230,6 +230,8 @@ def main(argv=None):
                              default=datetime.now(ZoneInfo("Asia/Seoul")).date())
     plan_parser.add_argument("--lookback-days", type=int, default=90)
     plan_parser.add_argument("--history-dir", type=Path, help="Directory containing prior domestic runs")
+    plan_parser.add_argument("--profile", choices=("baseline", "everyday"), default="baseline")
+    plan_parser.add_argument("--request-limit", type=int)
     plan_parser.add_argument("--out-dir", type=Path, required=True)
     follow = commands.add_parser("follow-up")
     follow.add_argument("--seed-run", type=Path, required=True)
@@ -258,7 +260,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "plan":
-            plan = build_search_plan(args.as_of, args.lookback_days)
+            plan = build_search_plan(args.as_of, args.lookback_days,
+                                     profile=args.profile, request_limit=args.request_limit)
             history_dir = args.history_dir or history.DEFAULT_DIRECTORY
             if args.history_dir is not None and not history_dir.is_dir():
                 raise ValueError("History directory does not exist")
