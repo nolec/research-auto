@@ -12,6 +12,7 @@ from jsonschema import Draft202012Validator, ValidationError
 
 from src.extraction import candidate_assessment as assessment
 from src.extraction import integrated_discovery_pilot as v2
+from src.extraction import opportunity_slice
 from src.source_spike.fresh_integrated_discovery import canonical, digest
 
 
@@ -366,7 +367,26 @@ def _candidate_reviews(candidates, evidence):
     return reviews, unassigned, cross_source
 
 
-def run(spec, root, *, call=None, resume_from=None, v2_result=None):
+def _bind_candidate_events(reviews, event_keys):
+    """Preserve shared events only within the task receiving the reviewed quotes."""
+    for review in reviews.values():
+        observations = [
+            {"evidence": row, "event_key": event_keys.get(row["document_id"])}
+            for row in review["evidence"] if row["kind"] == "problem"
+        ]
+        group_ids = {}
+        for group in opportunity_slice._conservative_groups(observations):
+            group_id = min(item["evidence"]["evidence_group_id"] for item in group)
+            for item in group:
+                group_ids[item["evidence"]["document_id"]] = group_id
+        review["evidence"] = [
+            {**row, "evidence_group_id": group_ids[row["document_id"]]}
+            if row["document_id"] in group_ids else row
+            for row in review["evidence"]
+        ]
+
+
+def run(spec, root, *, call=None, resume_from=None, v2_result=None, event_keys=None):
     if resume_from is not None and v2_result is not None:
         raise ValueError('Choose either V2 resume or completed V2 reuse')
     as_of, records, evidence, reviewer = prepare(spec)
@@ -408,6 +428,8 @@ def run(spec, root, *, call=None, resume_from=None, v2_result=None):
                     'candidates': candidates,
                 })
             reviews, unassigned, cross_source = _candidate_reviews(candidates, evidence)
+            if event_keys:
+                _bind_candidate_events(reviews, event_keys)
             review_path = None
             if evidence:
                 review_path = root / 'source-review.json'

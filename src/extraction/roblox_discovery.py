@@ -7,7 +7,7 @@ from pathlib import Path
 
 from jsonschema import ValidationError
 
-from src.extraction import cross_source_discovery, opportunity_slice
+from src.extraction import cross_source_discovery
 from src.extraction.codex_cli_diagnostic import _private_create
 from src.source_spike.fresh_integrated_discovery import canonical, digest
 
@@ -34,16 +34,13 @@ def _review_evidence(row, thread):
     if not isinstance(author, str) or not author.strip():
         return None
     return {
-        "thread_key": f"devforum:{thread}", "event_key": row.get("event_key"),
-        "evidence": {
-            "evidence_id": f"{row['id']}:problem", "document_id": row["id"],
-            "source_url": row["url"], "published_at": row["published_date"] + "T00:00:00Z",
-            "author_hash": digest(["roblox-devforum", author.strip().casefold()]),
-            "community": "Roblox DevForum", "evidence_group_id": f"devforum:{thread}",
-            "kind": "problem", "quote": quote,
-            "interpretation": "Problem or desired outcome reviewed against the saved source.",
-            "confidence": 1,
-        },
+        "evidence_id": f"{row['id']}:problem", "document_id": row["id"],
+        "source_url": row["url"], "published_at": row["published_date"] + "T00:00:00Z",
+        "author_hash": digest(["roblox-devforum", author.strip().casefold()]),
+        "community": "Roblox DevForum", "evidence_group_id": f"devforum:{thread}",
+        "kind": "problem", "quote": quote,
+        "interpretation": "Problem or desired outcome reviewed against the saved source.",
+        "confidence": 1,
     }
 
 
@@ -52,8 +49,8 @@ def prepare(spec):
         raise ValueError("Expected a saved Roblox market packet")
     end = date.fromisoformat(spec["as_of"])
     start = end - timedelta(days=89)
-    records, reviewed, excluded = [], [], {}
-    seen_ids, seen_posts = set(), set()
+    selected, excluded = {}, {}
+    seen_ids = set()
     for raw in spec["records"]:
         source_id = raw["id"]
         if not isinstance(source_id, str) or not source_id.strip() or source_id in seen_ids:
@@ -78,18 +75,23 @@ def prepare(spec):
             excluded[source_id] = "OUT_OF_WINDOW"
             continue
         record_key = ("post", *post) if post is not None else url
-        if record_key in seen_posts:
-            excluded[source_id] = "DUPLICATE_POST" if post is not None else "DUPLICATE_URL"
-            continue
-        seen_posts.add(record_key)
         row["published_date"] = day.isoformat() if day is not None else None
-        records.append(row)
-        if demand and (item := _review_evidence(row, post[0])):
-            reviewed.append(item)
-    evidence = []
-    for group in opportunity_slice._conservative_groups(reviewed):
-        group_id = min(item["evidence"]["evidence_group_id"] for item in group)
-        evidence.extend({**item["evidence"], "evidence_group_id": group_id} for item in group)
+        review = _review_evidence(row, post[0]) if demand else None
+        if record_key in selected:
+            previous, previous_review = selected[record_key]
+            reason = "DUPLICATE_POST" if post is not None else "DUPLICATE_URL"
+            # The copy with a verified quote may lack the original repost marker.
+            event_key = previous.get("event_key") or row.get("event_key")
+            if event_key:
+                previous["event_key"] = row["event_key"] = event_key
+            if previous_review or not review:
+                excluded[source_id] = reason
+                continue
+            excluded[previous["id"]] = reason
+        selected[record_key] = (row, review)
+
+    records = [row for row, _ in selected.values()]
+    evidence = [review for _, review in selected.values() if review]
     packet = {"as_of": end.isoformat(), "records": records, "reviewer": spec.get("reviewer"),
               "evidence": evidence}
     if records:
@@ -106,7 +108,8 @@ def run(spec, root, *, call=None):
     root.mkdir(mode=0o700, parents=True, exist_ok=False)
     _private_create(root / "roblox-coverage.json", coverage)
     if any(row["role"] != "alternative" for row in packet["records"]):
-        result = cross_source_discovery.run(packet, root / "v2-run", call=call)
+        event_keys = {row["id"]: row["event_key"] for row in packet["records"] if row.get("event_key")}
+        result = cross_source_discovery.run(packet, root / "v2-run", call=call, event_keys=event_keys)
     else:
         result = {"status": "NO_VERIFIED_DEMAND", "documents": len(packet["records"])}
     _private_create(root / "result.json", result)

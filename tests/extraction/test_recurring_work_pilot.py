@@ -128,3 +128,56 @@ def test_roblox_rejects_a_review_quote_absent_from_the_saved_original():
     packet["records"][0]["reviewed_problem_quote"] = "A quote that is absent."
     with pytest.raises(ValueError, match="quote"):
         roblox_discovery.prepare(packet)
+
+
+def _assess_roblox(records, root):
+    from src.extraction import roblox_discovery
+
+    def model(stage, items, prompt, schema):
+        if stage != "groups":
+            return _saved_same_task_model(stage, items, prompt, schema)
+        groups = []
+        for name, is_icon in (("Studio object list", False), ("Icon editing", True)):
+            members = [item["id"] for item in items if (item["source_id"] == "icon") == is_icon]
+            if members:
+                groups.append({"name": name, "members": members, "delivery_mode": "ONLINE_POSSIBLE",
+                               "delivery_reason": "Studio plugin"})
+        return {"document_id": stage, "groups": groups}
+
+    result = roblox_discovery.run({**_saved_packet(), "records": records}, root, call=model)
+    assert result["status"] == "REVIEW_COMPLETE", result
+    report = json.loads((root / "v2-run" / "assessment.json").read_text())
+    return {row["name"]: row for row in report["candidates"]}
+
+
+def test_unrelated_reply_cannot_connect_authors_across_tasks(tmp_path):
+    first, reply, _, _, second = _saved_packet()["records"][:5]
+    quote = "I want to change the icon."
+    icon = {**reply, "id": "icon", "summary": quote, "reviewed_problem_quote": quote,
+            "author_id": second["author_id"]}
+    before = _assess_roblox([first, second], tmp_path / "before")
+    after = _assess_roblox([first, second, icon], tmp_path / "after")
+    for report in (before, after):
+        assert report["Studio object list"]["recurrence"]["verified_independent_group_count"] == 2
+    assert after["Icon editing"]["recurrence"]["verified_independent_group_count"] == 1
+
+
+@pytest.mark.parametrize("missing", ["author_id", "reviewed_problem_quote"])
+def test_reviewed_post_survives_incomplete_alias_in_either_order(tmp_path, missing):
+    first = _saved_packet()["records"][0]
+    alias = {**first, "id": "alias", "url": first["url"] + "/1", missing: None}
+    for index, records in enumerate(([first, alias], [alias, first])):
+        report = _assess_roblox(records, tmp_path / str(index))["Studio object list"]
+        assert report["recurrence"]["verified_independent_group_count"] == 1
+        assert report["recurrence"]["reviewed_recent_case_count"] == 1
+        assert [row["document_id"] for row in report["reviewed_evidence"]] == ["first"]
+
+
+def test_duplicate_keeps_shared_event_when_only_incomplete_copy_has_it(tmp_path):
+    first, _, _, repost = _saved_packet()["records"][:4]
+    alias = {**first, "id": "alias", "url": first["url"] + "/1", "author_id": None}
+    del first["event_key"]
+    for index, records in enumerate(([alias, first, repost], [first, alias, repost])):
+        report = _assess_roblox(records, tmp_path / str(index))["Studio object list"]
+        assert report["recurrence"]["verified_independent_group_count"] == 1
+        assert report["recurrence"]["reviewed_recent_case_count"] == 2
