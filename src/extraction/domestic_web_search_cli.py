@@ -237,7 +237,7 @@ def main(argv=None):
                              default=datetime.now(ZoneInfo("Asia/Seoul")).date())
     plan_parser.add_argument("--lookback-days", type=int, default=90)
     plan_parser.add_argument("--history-dir", type=Path, help="Directory containing prior domestic runs")
-    plan_parser.add_argument("--profile", choices=("baseline", "everyday"), default="baseline")
+    plan_parser.add_argument("--profile", choices=("baseline", "everyday", "recurring"), default="baseline")
     plan_parser.add_argument("--request-limit", type=int)
     plan_parser.add_argument("--out-dir", type=Path, required=True)
     follow = commands.add_parser("follow-up")

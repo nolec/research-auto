@@ -1,5 +1,6 @@
 """Define topic-free Korean search requests and prepare verified source packets."""
 
+import re
 from collections import defaultdict
 from datetime import date, timedelta
 from urllib.parse import parse_qs, urlsplit
@@ -31,16 +32,48 @@ _EVERYDAY_QUERIES = {
 }
 
 
+_RECURRING_QUERIES = {
+    "web-need": ('("매일" OR "매번") (기록 OR 확인) (site:82cook.com OR site:yugacrew.com)', "불편 표현이 없는 반복 습관"),
+    "web-how": ('("매주" OR "매달") 정리 (site:clien.net OR site:82cook.com)', "주기적으로 처리하는 일"),
+    "web-workaround": ('("매번" OR "매일") (수동 OR 직접 입력) (site:community.samsung.com/kr OR site:okky.kr)', "반복 입력과 우회 작업"),
+    "naver-cafe": ("매일 기록하고 있어요", "매일 실행하는 행동"),
+    "naver-kin": ("매번 직접 입력해야", "반복하면서 생기는 질문"),
+    "app-review": ('"매일" "기록" (site:apps.apple.com/kr/app OR site:play.google.com/store/apps/details)', "앱에서 반복하는 행동"),
+    "contract": ('"매월" "수작업" 자동화 의뢰', "정기 업무 발주"),
+}
+
+_FREQUENCY = re.compile(
+    r"매일|매번|매주|매달|매월|매년|매시간|날마다|때마다|수시로|(?:아침|점심|저녁|밤|주말)마다|"
+    r"(?:하루|한\s*달|일주일)에\s*[0-9한두세네몇]+\s*(?:번|회)|\d+\s*(?:일|주|개월|시간|분)마다"
+)
+_ACTION = re.compile(
+    r"기록|입력|작성|확인|체크|조회|정리|복사|붙여넣|옮기|옮겨|등록|저장|다운로드|업로드|"
+    r"전송|발송|제출|계산|정산|비교|검색|예약|신청|관리|수정|갱신|업데이트|수집|취합|"
+    r"촬영|측정|인증|출력|분류|변환|백업|접속|로그인|보내|받아적|적어|찾아보|올리|올려|걷고|걸어요|지우기|앱을?\s*보[며고는]|다시\s*연결|끄기|켜기"
+)
+
+
+def recurring_signal(text):
+    """Keep a literal local cue, not a claim of measured frequency or demand."""
+    for sentence in re.split(r"[.!?。\n]+", text):
+        for match in _FREQUENCY.finditer(sentence):
+            quote = sentence[max(0, match.start() - 55):match.end() + 70].strip()
+            action = min(_ACTION.finditer(quote), key=lambda m: abs(m.start() - quote.index(match.group())), default=None)
+            if action:
+                return {"frequency": match.group().strip(), "action": action.group(), "quote": quote}
+    return None
+
+
 def build_search_plan(as_of: date, lookback_days: int = 90, *,
                       profile: str = "baseline", request_limit: int | None = None) -> dict:
     if type(lookback_days) is not int or lookback_days < 1:
         raise ValueError("lookback_days must be a positive integer")
-    if profile not in ("baseline", "everyday"):
+    if profile not in ("baseline", "everyday", "recurring"):
         raise ValueError("Unknown domestic search profile")
     if request_limit is not None and (type(request_limit) is not int or request_limit < 1):
         raise ValueError("request_limit must be a positive integer")
     start = as_of - timedelta(days=lookback_days - 1)
-    overrides = _EVERYDAY_QUERIES if profile == "everyday" else {}
+    overrides = {"everyday": _EVERYDAY_QUERIES, "recurring": _RECURRING_QUERIES}.get(profile, {})
     requests = []
     for key, surface, query, purpose in _SEARCHES[:request_limit]:
         query, purpose = overrides.get(key, (query, purpose))
@@ -212,8 +245,24 @@ def prepare_observations(plan: dict, observations: list[dict], *, refresh=None,
             destination.update(checked)
             if record is not None:
                 _accept(report, destination, original_identity, record, records, by_url)
+    extra = {}
+    if plan.get("profile") == "recurring":
+        signals = {}
+        for key, row in list(records.items()):
+            signal = next((m for field in ("summary", "followup")
+                           if (m := recurring_signal(row.get(field) or ""))), None)
+            if signal and row["role"] != "alternative":
+                signals[key] = signal
+            else:
+                del records[key]
+        for report in reports.values():
+            report["accepted_source_ids"] = [k for k in report["accepted_source_ids"] if k in signals]
+            for hit in report["hits"]:
+                if hit["reason"] is None and hit["id"] not in signals:
+                    hit["reason"] = "NO_RECURRING_ACTION"
+        extra["recurring_signals"] = signals
     return (
         {"as_of": plan["as_of"], "records": list(records.values())},
-        {"plan_sha256": digest(plan), "window": plan["window"], "requests": reports,
+        {**extra, "plan_sha256": digest(plan), "window": plan["window"], "requests": reports,
          "unexecuted_request_ids": sorted(requests.keys() - reports.keys())},
     )
