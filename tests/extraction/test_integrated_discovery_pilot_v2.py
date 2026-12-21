@@ -1,4 +1,5 @@
 import json
+import signal
 import subprocess
 import sys
 
@@ -382,3 +383,56 @@ def test_v2_exhausted_quote_retries_leave_the_request_incomplete(tmp_path):
     assert result['completed_requests'] == []
     assert not (root / 'tasks-01.json').exists()
     assert len(list(root.glob('tasks-01.rejected-*.json'))) == 3
+
+
+@pytest.mark.parametrize('torn_result', [False, True])
+def test_v2_resumes_after_worker_is_killed_without_a_final_result(tmp_path, torn_result):
+    from time import monotonic, sleep
+
+    records = [source(f's{i:02d}', 'user', 'Unclear request.') for i in range(13)]
+    receipt = {'evaluation_scope': 'CROSS_SOURCE_PILOT'}
+    prior = tmp_path / 'interrupted'
+    records_file = tmp_path / 'records.json'
+    records_file.write_text(json.dumps(records))
+    blocked = tmp_path / 'second-request-started'
+    program = """
+import json, sys, time
+from pathlib import Path
+from src.extraction import integrated_discovery_pilot as pilot
+root, records_file, blocked = map(Path, sys.argv[1:])
+records = json.loads(records_file.read_text())
+def call(stage, items, prompt, schema):
+    if items[0]['id'] != 's00':
+        blocked.touch()
+        time.sleep(60)
+    return {'document_id': stage, 'records': [{'source_id': row['id'], 'tasks': []} for row in items]}
+pilot.execute(root, records, {'evaluation_scope': 'CROSS_SOURCE_PILOT'}, call, version=2)
+"""
+    process = subprocess.Popen([sys.executable, '-B', '-c', program, str(prior),
+                                str(records_file), str(blocked)], stdout=subprocess.DEVNULL)
+    try:
+        deadline = monotonic() + 5
+        while not blocked.exists() and process.poll() is None and monotonic() < deadline:
+            sleep(0.01)
+        assert blocked.exists()
+        with pytest.raises(ValueError, match='previous V2 worker is running'):
+            pilot.execute(tmp_path / 'active-worker', records, receipt, _abstentions,
+                          version=2, resume_from=prior)
+    finally:
+        process.kill()
+        assert process.wait(timeout=5) == -signal.SIGKILL
+
+    assert not (prior / 'result.json').exists()
+    if torn_result:
+        (prior / 'result.json').write_text('{"status":')
+    assert (prior / 'tasks-01.json').exists()
+    seen = []
+
+    def recover(stage, items, prompt, schema):
+        seen.extend(row['id'] for row in items)
+        return _abstentions(stage, items)
+
+    result = pilot.execute(tmp_path / 'resumed', records, receipt, recover, version=2, resume_from=prior)
+    assert result['status'] == 'REPLAY_COMPLETE'
+    assert result['reused_requests'] == ['tasks-01']
+    assert seen == ['s12']

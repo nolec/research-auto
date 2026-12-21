@@ -521,7 +521,7 @@ def main(argv=None):
     mode.add_argument('--out-dir', type=Path)
     mode.add_argument('--check', action='store_true')
     reuse = parser.add_mutually_exclusive_group()
-    reuse.add_argument('--resume-from', type=Path, help='Timed-out V2 run with the same source packet')
+    reuse.add_argument('--resume-from', type=Path, help='Interrupted V2 run with the same source packet, including a stopped worker with a checkpoint')
     reuse.add_argument('--v2-result', type=Path, help='Completed V2 result for the same source packet')
     args = parser.parse_args(argv)
     if (args.resume_from or args.v2_result) and args.check:

@@ -8,6 +8,7 @@ import argparse
 from collections import Counter
 from copy import deepcopy
 from datetime import date, timedelta
+import fcntl
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -24,6 +25,7 @@ from src.extraction import solution_gap_diagnostic as gap
 from src.extraction import solution_gap_holdout_v2 as gap_v2
 from src.extraction.broad_discovery import identity
 from src.extraction.codex_cli_development_v2 import MODEL, run_document
+from src.extraction.codex_cli_metric import _save_progress
 
 ROOT = cli.ROOT
 RUN_ROOT = gap.RUN_ROOT
@@ -462,14 +464,35 @@ def _review(root, result):
         stream.write('\n'.join(lines) + '\n')
 
 
+def _resume_state(path, *, allow_checkpoint):
+    final = path / 'result.json'
+    try:
+        return json.loads(final.read_text()), False
+    except (FileNotFoundError, json.JSONDecodeError):
+        if not allow_checkpoint:
+            raise
+    with (path / 'worker.lock').open('rb') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ValueError('Cannot resume while the previous V2 worker is running') from error
+        try:
+            return json.loads(final.read_text()), False
+        except (FileNotFoundError, json.JSONDecodeError):
+            return json.loads((path / 'progress.json').read_text()), True
+
+
 def _resume_receipts(path, records, receipt, version):
-    previous = json.loads((path / 'result.json').read_text())
-    if (version != 2 or previous.get('replay_version') != version or
-            previous.get('status') != 'INCOMPLETE' or previous.get('reason') != 'CLI_TIMEOUT' or
+    cross_source = receipt.get('evaluation_scope') == 'CROSS_SOURCE_PILOT'
+    previous, checkpoint = _resume_state(path, allow_checkpoint=version == 2 and cross_source)
+    resumable_reasons = {'CLI_TIMEOUT', 'CLI_ERROR_EVENT'} if cross_source else {'CLI_TIMEOUT'}
+    interrupted = (previous.get('status') == 'IN_PROGRESS' if checkpoint else
+                   previous.get('status') == 'INCOMPLETE' and previous.get('reason') in resumable_reasons)
+    if (version != 2 or previous.get('replay_version') != version or not interrupted or
             previous.get('model') != MODEL or
             json.loads((path / 'input.json').read_text())['records'] != records or
             any(previous.get(k) != v for k, v in receipt.items())):
-        raise ValueError('resume requires a timed-out V2 run with the same input, model and baseline')
+        raise ValueError('resume requires an eligible interrupted V2 run with the same input, model and baseline')
     hashes = previous['request_sha256']
     completed = previous['completed_requests']
     if len(completed) != len(set(completed)) or set(completed) != set(hashes):
@@ -482,6 +505,15 @@ def execute(root, records, receipt, call, *, version=1, resume_from=None):
         raise ValueError('unsupported replay version')
     resume_hashes = _resume_receipts(resume_from, records, receipt, version) if resume_from else {}
     root.mkdir(mode=0o700, parents=True, exist_ok=False)
+    if version == 2 and receipt.get('evaluation_scope') == 'CROSS_SOURCE_PILOT':
+        cli._private_create(root / 'worker.lock', {})
+        with (root / 'worker.lock').open('rb') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return _execute(root, records, receipt, call, version, resume_from, resume_hashes, checkpoint=True)
+    return _execute(root, records, receipt, call, version, resume_from, resume_hashes, checkpoint=False)
+
+
+def _execute(root, records, receipt, call, version, resume_from, resume_hashes, *, checkpoint):
     result = {**receipt, 'status': 'INCOMPLETE', 'documents': len(records), 'model': MODEL,
               'official_opportunities': 0, 'official_top20': None, 'scope': 'HISTORICAL_REPLAY_ONLY'}
     if version == 2:
@@ -490,6 +522,8 @@ def execute(root, records, receipt, call, *, version=1, resume_from=None):
             result['resumed_from'] = str(resume_from)
     cli._private_create(root / 'claim.json', result)
     cli._private_create(root / 'input.json', {'records': records})
+    if checkpoint:
+        _save_progress(root, {**result, 'status': 'IN_PROGRESS'})
     stage = 'tasks'
     steps = 6 if version == 2 else 4
     active_request = None
@@ -552,6 +586,8 @@ def execute(root, records, receipt, call, *, version=1, resume_from=None):
             result['request_sha256'][active_request] = sha256(path.read_bytes()).hexdigest()
             if reused:
                 result['reused_requests'].append(active_request)
+            if checkpoint:
+                _save_progress(root, {**result, 'status': 'IN_PROGRESS'})
         active_request = None
         return output
 
