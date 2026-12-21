@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>실제 문제 검증 · 40건</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7f9;color:#19212c;font:17px/1.65 system-ui,sans-serif}main{max-width:980px;margin:auto;padding:24px}h1{font-size:27px;line-height:1.25;margin:0 0 12px}h2{font-size:21px;margin:12px 0}.card{background:white;border:1px solid #aab4c2;border-radius:12px;padding:20px;margin:16px 0}.meta{color:#465367;font-size:14px}.source{max-height:52vh;overflow:auto;background:#f0f3f7;border:1px solid #b9c4d1;border-radius:8px;padding:18px;white-space:pre-wrap;overflow-wrap:anywhere}button{font:inherit;background:white;color:#19212c;border:1px solid #6c7a8d;border-radius:8px;padding:10px 16px;cursor:pointer}button:focus-visible{outline:3px solid #2563eb;outline-offset:3px}button:disabled{opacity:.38;cursor:default}nav,.choices{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.choices button{flex:1;min-width:150px;padding:15px;font-weight:650}.choices button[aria-pressed=true]{background:#174eab;color:white;border-color:#174eab}#export{background:#174eab;color:white;border-color:#174eab}#status{font-weight:700}#message{font-size:15px;color:#8a341e}progress{width:100%;accent-color:#174eab}@media(max-width:600px){main{padding:12px}.card{padding:14px}.choices{display:grid;grid-template-columns:1fr}}
+</style>
+<main>
+<h1>실제 문제 검증</h1>
+<p>작성자가 실제로 겪은 불편이나 막힌 작업이 있는지 선택해 주세요. 선택하면 다음 문서로 이동합니다.</p>
+<div class="card">
+<strong>예</strong> 실제 작업 중 겪은 오류, 불편 또는 실패가 명시됨<br>
+<strong>아니오</strong> 칭찬, 무관한 내용, 순수한 학습 질문<br>
+<strong>모름</strong> 원하는 기능이나 미래에 생길 문제만 언급하거나 근거가 애매함<br>
+<small>구매 요청이나 예산만으로는 실제 불편을 확인할 수 없습니다. 한글 요약은 AI 작성이며 의문이 있으면 원문을 펼쳐 보세요.</small>
+</div>
+<nav><button id="prev">이전</button><span id="status"></span><button id="next">다음</button><button id="jump">미완료 이동</button><button id="export">검토 결과 저장</button></nav>
+<progress id="progress" max="40" value="0"></progress>
+<div id="message" role="status"></div>
+<section class="card">
+<div class="meta" id="meta"></div>
+<div id="summary" style="font-size:21px;line-height:1.7;margin:12px 0 18px"></div>
+<details id="original"><summary style="cursor:pointer;color:#344155">전체 원문 보기</summary><h2 id="title"></h2><div class="source" id="text" tabindex="0"></div></details>
+<h2>실제로 겪은 문제인가요?</h2>
+<div class="choices"><button data-state="yes">예 · 실제 문제</button><button data-state="no">아니오 · 문제 없음</button><button data-state="unknown">모름 · 판단 보류</button></div>
+</section>
+</main>
+<script>
+const data=/*__PAYLOAD__*/ null;
+const $=id=>document.getElementById(id), records=data.records, key='semantic-holdout-'+data.hash+'-'+(data.presentation_sha256||'original');
+const states=new Set(['yes','no','unknown']);
+let labels={},index=0;
+try{const saved=JSON.parse(localStorage.getItem(key)||'{}');for(const r of records){const v=saved.labels?.[r.document_id];if(states.has(v))labels[r.document_id]=v}if(Number.isInteger(saved.index)&&saved.index>=0&&saved.index<records.length)index=saved.index}catch{}
+function store(){try{localStorage.setItem(key,JSON.stringify({labels,index}))}catch{$('message').textContent='브라우저 자동 저장을 사용할 수 없습니다. 이 탭을 닫지 마세요.'}}
+function render(){const r=records[index],done=Object.keys(labels).length;$('meta').textContent=r.source;$('title').textContent=r.title;$('summary').textContent=r.summary_ko||'';$('original').open=!r.summary_ko;$('text').textContent=r.text;$('text').scrollTop=0;$('status').textContent=(index+1)+' / '+records.length+' · 완료 '+done+' / '+records.length;$('progress').value=done;$('prev').disabled=index===0;$('next').disabled=index===records.length-1;document.querySelectorAll('[data-state]').forEach(b=>b.setAttribute('aria-pressed',String(labels[r.document_id]===b.dataset.state)));store()}
+function move(i){index=Math.max(0,Math.min(records.length-1,i));render()}
+document.querySelectorAll('[data-state]').forEach(b=>b.onclick=()=>{labels[records[index].document_id]=b.dataset.state;if(index<records.length-1)move(index+1);else render()});
+$('prev').onclick=()=>move(index-1);$('next').onclick=()=>move(index+1);
+$('jump').onclick=()=>{const i=records.findIndex(r=>!states.has(labels[r.document_id]));if(i>=0)move(i);else $('message').textContent='모든 문서 검토가 완료되었습니다.'};
+$('export').onclick=()=>{if(records.some(r=>!states.has(labels[r.document_id]))){$('message').textContent='40건 모두 선택한 뒤 저장해 주세요.';return}const blob=new Blob([JSON.stringify({snapshot_sha256:data.hash,presentation:data.presentation,presentation_sha256:data.presentation_sha256,labels},null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='semantic-problem-holdout-labels.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);$('message').textContent='검토 결과 파일을 저장했습니다.'};
+render();
+</script>
+</html>
