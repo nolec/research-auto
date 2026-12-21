@@ -86,6 +86,44 @@ V2 분석 중 실행 프로세스가 중단되면 같은 입력을 사용해 `--
 
 교차 출처 V2는 검증을 마친 모델 요청을 `v2/progress.json`에 기록한다. 강제 종료 후 최종 결과 파일이 없으면, 새 실행은 이전 프로세스가 종료된 상태에서 이 체크포인트를 읽고 입력·모델·요청 파일 및 스키마 해시를 대조한다. 체크포인트에 올라간 요청은 재사용한다.
 
+### 비교 한 건을 백그라운드에서 실행
+
+```sh
+python3 -m src.extraction.unattended_rerun start \
+  --input PACKET.json \
+  --previous PREVIOUS_RUN_DIR \
+  --job-dir NEW_JOB_DIR \
+  --time-limit 300 \
+  --max-restarts 1
+
+python3 -m src.extraction.unattended_rerun status --job-dir NEW_JOB_DIR
+```
+
+시작 명령은 입력과 기준 판정을 새 작업 폴더에 복사하고 별도 세션에서 실행기를 시작한다. 작업 폴더의 `execution.log`와 상태 명령에서 시도별 결과를 확인한다. 완료 상태의 `comparison`은 비교 보고서 경로다.
+
+작업 프로세스가 시그널로 종료되거나 재개 가능한 Codex CLI 오류가 발생하면 설정한 시간과 재시도 횟수 안에서 이어간다. 검증된 V2 요청은 체크포인트에서 재사용하고, V2 분석이 완료된 경우 그 결과를 기준으로 후보 연결과 판정을 이어간다. 시간이나 재시도 한도에 도달하면 상태는 `INCOMPLETE`로 끝난다. 자동 재개는 별도로 실행 중인 제어 프로세스가 맡는다.
+
+macOS에서 제어기 자체의 강제 종료까지 복구하는 작업은 시작 명령에 `--restart-controller`를 추가한다. 현재 로그인한 사용자의 launchd가 비정상 종료된 제어기를 다시 띄운다. 새 제어기는 작업 폴더에 저장된 마감과 재시도 횟수를 이어받고, 이전 작업 프로세스가 종료된 뒤 마지막 체크포인트를 읽는다. 완료나 한도 도달을 기록하고 정상 종료하면 launchd의 재시작도 멈춘다. 완료 후 시작 출력의 `service` 식별자로 `launchctl bootout SERVICE`를 실행하면 해당 등록을 제거할 수 있다.
+
+### 등록한 비교 한 건을 Mac 재부팅 후 이어가기
+
+`submit`으로 등록한 비교를 계획된 재부팅 뒤에 이어가려면 그 작업 ID로 예약한다. 실행기는 작업 프로세스를 멈추고 남은 실행 시간을 저장한다. 사용자 로그인 서비스는 새 부팅에서 같은 작업 ID와 체크포인트를 사용한다.
+
+```sh
+python3 -m src.extraction.unattended_rerun schedule-reboot --job-id JOB_ID
+python3 -m src.extraction.unattended_rerun status --job-id JOB_ID
+```
+
+`WAITING_FOR_REBOOT` 상태와 `reboot_launch_agent` 파일을 확인한 뒤 Mac을 재부팅하고 로그인한다. 등록 오류가 있으면 같은 작업 ID로 예약을 다시 실행할 수 있다. 로그인 후 로그는 작업 폴더의 `reboot-login.log`에 남고, 완료나 한도 도달 뒤 LaunchAgent 파일을 제거한다. 계획된 재부팅을 이어가는 시도는 오류 재시도 횟수에 포함되지 않는다.
+
+### 제어기를 따로 시작하는 경우
+
+macOS를 재부팅할 예정이라면 제어기와 작업 프로세스를 종료한 뒤 아래 명령으로 남은 실행 시간을 저장한다. 새 부팅에서 제어기가 시작되는 시점부터 남은 시간을 사용하며, 마지막 체크포인트와 재시도 횟수를 이어받는다. 로그인 후 제어기 시작은 별도의 LaunchAgent 등록이 맡는다.
+
+```sh
+python3 -m src.extraction.unattended_rerun pause-for-reboot --job-dir JOB_DIR
+```
+
 ## 국내 탐색과 시장 진입 결과의 경계
 
 `domestic_web_discovery`는 국내 검색 요청과 출처 관측을 정규화하고, `domestic_web_search_cli`는 색인 후보와 브라우저에서 확인한 원문을 구분해 기존 국내 V2 경로에 넘긴다. `cross_source_discovery --apply-checks`는 완료한 V2 분석과 인용을 재사용하고 후보별 검토 조건을 별도 출력에 적용한다.
