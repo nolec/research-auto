@@ -63,7 +63,7 @@ class _Page(HTMLParser):
         current = self._capture
         if current is None:
             names = set((attributes.get("class") or "").split())
-            names.update(attributes[key] for key in ("data-g-id", "data-testid") if attributes.get(key))
+            names.update(attributes[key] for key in ("data-g-id", "data-testid", "id") if attributes.get(key))
             if (names & self.selectors or (self.class_prefix and any(
                     name.startswith(self.class_prefix) for name in names))
                     or (self.select_card and self.select_card(attributes))):
@@ -121,6 +121,16 @@ def _route(url, role):
         if host == "prdm.daisomall.co.kr" and path == _STORE_PATH and query.get("tab") == ["tab2"]:
             return "STORE"
     if role == "user":
+        if host == "cafe.naver.com" and re.fullmatch(r"/[a-zA-Z0-9_-]+/[0-9]+/?", path):
+            return "CAFE"
+        if host in ("www.clien.net", "clien.net") and re.fullmatch(r"/service/board/[a-zA-Z0-9_-]+/[0-9]+/?", path):
+            return "CLIEN"
+        if host in ("www.yugacrew.com", "yugacrew.com") and re.fullmatch(r"/crewtalk/[0-9]+/?", path):
+            return "YUGA"
+        if (host in ("www.82cook.com", "82cook.com") and path == "/entiz/read.php"
+                and query.get("bn") == ["15"] and len(query.get("num", [])) == 1
+                and query["num"][0].isdigit()):
+            return "82COOK"
         if host in {"okky.kr", "cdn.okky.kr"} and re.fullmatch(r"/(?:articles|questions)/[0-9]+/?", path):
             return "OKKY"
         if host == "kin.naver.com" and path == "/qna/detail.naver" and len(query.get("docId", [])) == 1:
@@ -135,6 +145,69 @@ def _route(url, role):
                     and re.fullmatch(r"[0-9]+", numbers[0])):
                 return "DCINSIDE"
     return None
+
+
+class CafeRenderError(ValueError):
+    pass
+
+
+def _open_cafe_result(page, search_url, url):
+    parsed = urlsplit(search_url)
+    query = parse_qs(parsed.query)
+    if (parsed.scheme != "https" or parsed.netloc != "search.naver.com"
+            or parsed.path != "/search.naver" or query.get("ssc") != ["tab.cafe.all"]
+            or _route(url, "user") != "CAFE"):
+        raise CafeRenderError("UNVERIFIED_CAFE_SEARCH")
+    page.goto(search_url, wait_until="domcontentloaded")
+    if urlsplit(page.url).netloc != "search.naver.com":
+        raise CafeRenderError("UNVERIFIED_CAFE_SEARCH")
+    links = page.locator("a.title_link")
+    for i, href in enumerate(links.evaluate_all("els => els.map(el => el.href)")):
+        if _route(href, "user") == "CAFE" and canonical(href) == canonical(url):
+            with page.expect_popup() as popup:
+                links.nth(i).click()
+            article = popup.value
+            article.wait_for_url(lambda current: canonical(current) == canonical(url),
+                                 wait_until="domcontentloaded", timeout=10000)
+            if _route(article.url, "user") == "CAFE" and canonical(article.url) == canonical(url):
+                return article
+            raise CafeRenderError("UNVERIFIED_CAFE_TARGET")
+    raise CafeRenderError("CAFE_LINK_NOT_FOUND")
+
+
+def _render_cafe(url, *, search_url=None):
+    # Public desktop articles load inside an iframe. Never reuse a signed-in profile.
+    try:
+        from playwright.sync_api import Error, sync_playwright
+    except ImportError as exc:
+        raise CafeRenderError("PLAYWRIGHT_MISSING") from exc
+
+    number = urlsplit(url).path.rstrip("/").split("/")[-1]
+    try:
+        with sync_playwright() as runtime:
+            browser = runtime.chromium.launch(channel="chrome", headless=False)
+            try:
+                page = browser.new_page()
+                page.set_default_timeout(10000)
+                if search_url:
+                    page = _open_cafe_result(page, search_url, url)
+                    page.set_default_timeout(10000)
+                else:
+                    page.goto(url, wait_until="domcontentloaded")
+                frame = page.frame_locator("#cafe_main")
+                frame.locator(".se-main-container").first.wait_for()
+                article = page.frame(name="cafe_main")
+                if not article or not re.fullmatch(
+                        rf"https://cafe[.]naver[.]com/ca-fe/cafes/[0-9]+/articles/{number}/?",
+                        article.url.split("?")[0]):
+                    raise CafeRenderError("UNVERIFIED_CAFE_FRAME")
+                return (article.locator(".article_info .date").evaluate(
+                    "el => '<div class=ArticleWriterInfo>' + el.outerHTML + '</div>'")
+                    + article.locator(".se-main-container").evaluate("el => el.outerHTML"))
+            finally:
+                browser.close()
+    except Error as exc:
+        raise CafeRenderError("CAFE_RENDER_FAILED") from exc
 
 
 def fetch_html(url):
@@ -152,6 +225,12 @@ def fetch_html(url):
         fields = parse_qs(parsed.query)
         query = urlencode({key: fields[key][0] for key in ("id", "no")})
         url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, query, ""))
+    if parsed.hostname == "cafe.naver.com":
+        return _render_cafe(parsed._replace(query="", fragment="").geturl())
+    return _read_html(url)
+
+
+def _read_html(url):
     request = Request(url, headers={"User-Agent": "research-auto/1.0", "Accept-Language": "ko-KR,ko;q=0.9"})
     tls = ssl.create_default_context(cafile=certifi.where() if certifi else None)
     opener = build_opener(HTTPSHandler(context=tls), _NoRedirect())
@@ -256,6 +335,19 @@ class OriginalCapture:
             page = _Page(html, {"description", "bARER", "TKjAsc"})
             updated = page.text("TKjAsc")
             return url, page.text("description", "bARER"), None, _day(updated) if "업데이트 날짜" in updated else None
+        if route == "CAFE":
+            article = _Page(html, {"se-main-container", "ArticleWriterInfo"})
+            writers = [s for s in article.sections if "ArticleWriterInfo" in s.names]
+            day = _day(_Page("".join(writers[0].parts), {"date"}).text("date")) if len(writers) == 1 else None
+            return url, article.text("se-main-container"), day, None
+        if route == "82COOK":
+            page = _Page(html, {"articleBody", "readRight"})
+            return url, page.text("articleBody"), _day(page.text("readRight")), None
+        if route in ("CLIEN", "YUGA"):
+            page = _Page(html, {"content"}) if route == "CLIEN" else _Page(html, class_prefix="PostContent_content__")
+            body = page.sections[0].text if len(page.sections) == 1 else ""
+            published = _korean_publication_day(page.metadata.get("article:published_time"))
+            return url, body, published, None
         if route == "KIN":
             page = _Page(html, {"questionDetail", "infoItem"})
             published = next((_day(section.text) for section in page.sections
@@ -332,6 +424,17 @@ class OriginalCapture:
             return None, "UNSUPPORTED_ORIGINAL_URL"
         record = self.refresh(record)
         receipt = self.sources[hit["id"]]
+        if (receipt.get("reason") == "CAFE_RENDER_FAILED" and hit.get("cafe_search_url")
+                and _route(record["url"], "user") == "CAFE"):
+            try:
+                html = _render_cafe(record["url"], search_url=hit["cafe_search_url"])
+            except CafeRenderError as error:
+                receipt["search_click_error"] = str(error)
+            else:
+                self._pages[record["url"]] = html
+                record = self.refresh(record)
+                receipt = self.sources[hit["id"]]
+                receipt["capture_method"] = "PUBLIC_SEARCH_CLICK"
         if receipt["status"] != "CAPTURED":
             return None, receipt["status"]
         if record["published_date"] is None:
@@ -349,7 +452,7 @@ class OriginalCapture:
             body_url, text, published, updated = self._extract(url, route)
         except (OSError, ValueError, LookupError) as error:
             reason = f"HTTP_{error.code}" if isinstance(error, HTTPError) else type(error).__name__
-            receipt.update(status="FETCH_FAILED", reason=reason)
+            receipt.update(status="FETCH_FAILED", reason=str(error) if isinstance(error, CafeRenderError) else reason)
             return record
         body = _bounded_body(text)
         receipt.update(body_url=body_url, body=body, published_date=published, updated_date=updated)

@@ -29,7 +29,7 @@ python3 -m src.extraction.domestic_web_search_cli assess --run-dir NEW_OUTPUT \
   --observations NEW_OUTPUT/web-observations.json
 ```
 
-색인 결과 중 지원하는 공개 게시물은 실제 본문과 게시일을 확인한 뒤 V2에 전달한다. 네이버 카페·지식iN 직접 검색은 연결된 Chrome에서 수행하며, 브라우저 확인 결과도 함께 평가하려면 같은 검색 계획의 SHA-256에 연결된 관측을 `--observations VERIFIED_BROWSER.json`으로 추가한다. 독립 수요 근거를 검토했다면 같은 검색 계획의 해시와 검토자, 기존 V2 근거 배열을 담은 JSON을 `assess --source-review FILE`로 전달한다. 관측 구조와 확인 기준은 [국내 탐색 계획](docs/superpowers/plans/2026-12-07-domestic-web-discovery.md)에 있다. 확인한 원문만 국내 V2에 들어가며, 조회 범위와 실패는 `coverage.json`에 남는다.
+색인 결과 중 지원하는 공개 게시물은 실제 본문과 게시일을 확인한 뒤 V2에 전달한다. `web`은 네이버 카페·지식iN 탭에서 요청별로 이전에 보지 않은 원문 링크를 최대 5건씩 가져온다. `assess`에서 카페 공개 글을 읽으려면 Chrome과 Python Playwright(`python3 -m pip install playwright`)가 필요하다. 로그인 없는 별도 Chrome 창이 열리며, 원문 확인에 실패하면 검색 요약으로 대체하지 않는다. 브라우저 확인 결과도 함께 평가하려면 같은 검색 계획의 SHA-256에 연결된 관측을 `--observations VERIFIED_BROWSER.json`으로 추가한다. 독립 수요 근거를 검토했다면 같은 검색 계획의 해시와 검토자, 기존 V2 근거 배열을 담은 JSON을 `assess --source-review FILE`로 전달한다. 관측 구조와 확인 기준은 [국내 탐색 계획](docs/superpowers/plans/2026-12-07-domestic-web-discovery.md)에 있다. 확인한 원문만 국내 V2에 들어가며, 조회 범위와 실패는 `coverage.json`에 남는다.
 
 이전 국내 탐색 기록을 함께 쓸 때는 `plan --history-dir PAST_RUNS`로 이력을 연결한다. 검색 기록에는 제외된 URL도 남는다. 평가는 이미 본 개별 원문을 제외하고, 기존 후보와 작업 및 결과물이 같은 후보는 다음 조사 후보에서 건너뛴다. 이전에 본 앱 페이지에서도 새 리뷰는 수집할 수 있다.
 
@@ -47,7 +47,7 @@ python3 -m src.extraction.domestic_web_search_cli assess --run-dir FOLLOWUP \
 python3 -m src.extraction.domestic_web_search_cli market --run-dir FOLLOWUP --supply-review SUPPLY_REVIEW.json
 ```
 
-연결된 브라우저로 계획의 네이버 검색을 실행하고, 웹 색인 후보의 본문은 원문에서 확인한다. 이전 실행에서 본 주소는 발견 기록에는 남고 V2에 다시 추가되지 않는다. `market-followup.json`은 기존 원문과 같은 V2 그룹에 붙은 새 수요, 다른 그룹에 남은 수요, 공급 공백 판정을 따로 보여준다.
+후속 탐색에서도 네이버 검색을 자동으로 실행하고, 웹 색인 후보의 본문은 원문에서 확인한다. 이전 실행에서 본 주소는 발견 기록에는 남고 V2에 다시 추가되지 않는다. `market-followup.json`은 기존 원문과 같은 V2 그룹에 붙은 새 수요, 다른 그룹에 남은 수요, 공급 공백 판정을 따로 보여준다.
 
 같은 V2 작업과 연결된 새 독립 사례가 없으면 `market`에 `--seed-run ORIGINAL_RUN --next-out-dir NEXT_RUN`을 함께 줘 다음 후보 선정과 웹 검색을 바로 시작한다. 이미 완료된 후속 실행을 기준으로 넘어갈 때는 `next --seed-run ORIGINAL_RUN --previous-run FOLLOWUP --out-dir NEXT_RUN`을 사용한다. 조사한 후보와 이미 본 원문은 후속 실행에도 전달하고, 같은 범위의 독립 사례가 확인되면 후보를 전환하지 않는다. 원문 확인과 네이버 직접 검색은 다음 계획에 맞춰 연결된 브라우저에서 진행한다.
 

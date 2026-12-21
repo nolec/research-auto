@@ -39,6 +39,7 @@ def digest(value):
 
 
 _DOCUMENT_QUERY_KEYS = {
+    ("82cook.com", "/entiz/read.php"): ("num",),
     ("alba.co.kr", "/story/albastory/Detail"): ("bidx",),
     ("kin.naver.com", "/qna/detail.naver"): ("docId",),
     ("fmkorea.com", "/index.php"): ("document_srl",),

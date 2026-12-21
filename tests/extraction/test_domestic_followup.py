@@ -165,7 +165,7 @@ def test_next_starts_index_search_after_selecting_currently_eligible_candidate(t
         return [{"status": "COMPLETE"}]
 
     monkeypatch.setattr(followup, "plan_from_run", plan_next)
-    monkeypatch.setattr(cli, "run_index_search", search)
+    monkeypatch.setattr(cli, "search_web", search)
     result = cli._start_next(tmp_path / "seed", previous, tmp_path / "new", TODAY, 90)
     assert result["reason"] == "NO_SAME_TASK_CASES"
     assert calls == ["g2"]

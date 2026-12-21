@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 from src.extraction.domestic_discovery import market_status
+from src.extraction.domestic_original_capture import _route
 from src.source_spike.fresh_integrated_discovery import app_store_identity, canonical, digest
 
 
@@ -52,7 +53,7 @@ def build_search_plan(as_of: date, lookback_days: int = 90, *,
 
 
 def _direct_surface(surface, method, url):
-    if method != "DIRECT_BROWSER" or url is None:
+    if method not in ("DIRECT_BROWSER", "NAVER_SEARCH") or url is None:
         return False
     if surface not in _NAVER_SURFACES:
         return True
@@ -148,11 +149,18 @@ def prepare_observations(plan: dict, observations: list[dict], *, refresh=None,
         request = requests[key]
         method, status, url = (observation[name] for name in ("method", "status", "search_url"))
         hits = observation["hits"]
-        if (method not in ("WEB_INDEX", "DIRECT_BROWSER") or status not in ("COMPLETE", "BLOCKED", "FAILED")
+        if (method not in ("WEB_INDEX", "DIRECT_BROWSER", "NAVER_SEARCH") or status not in ("COMPLETE", "BLOCKED", "FAILED")
                 or url is not None and canonical(url) is None
                 or not isinstance(hits, list)):
             raise ValueError("Invalid search observation")
         direct = _direct_surface(request["surface"], method, url)
+        if method == "NAVER_SEARCH":
+            if request["surface"] not in _NAVER_SURFACES or not direct:
+                raise ValueError("Expected a matching Naver search surface")
+            route = "CAFE" if request["surface"] == "NAVER_CAFE" else "KIN"
+            if any(hit.get("access") != "EXCERPT" or _route(hit.get("url", ""), "user") != route
+                   for hit in hits):
+                raise ValueError("Naver search results require original verification")
         open_from_index = (method == "DIRECT_BROWSER" and url is None
                            and request["surface"] not in _NAVER_SURFACES)
         attempt_status = status
@@ -174,10 +182,12 @@ def prepare_observations(plan: dict, observations: list[dict], *, refresh=None,
             report["hits"].append(item)
             if record is not None:
                 _accept(report, item, url_identity, record, records, by_url)
-            elif (verify_index_records is not None and method == "WEB_INDEX"
+            elif (verify_index_records is not None and method in ("WEB_INDEX", "NAVER_SEARCH")
                   and request["purpose"] not in {"PRODUCT", "PROVIDER"}
                   and attempt_status == "COMPLETE" and hit["access"] == "EXCERPT"
                   and item["reason"] != "SEEN_IN_PREVIOUS_RUN"):
+                if method == "NAVER_SEARCH" and request["surface"] == "NAVER_CAFE":
+                    hit = {**hit, "cafe_search_url": url}
                 index_queue.append((report, item, url_identity, hit))
 
     # Prefer reviewed originals and their source IDs when both paths find the same URL.

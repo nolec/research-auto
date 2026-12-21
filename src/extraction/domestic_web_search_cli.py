@@ -15,6 +15,7 @@ from src.extraction import cross_source_discovery, domestic_discovery, domestic_
 from src.extraction import domestic_discovery_history as history
 from src.extraction.codex_cli_development_v2 import MODEL
 from src.extraction.codex_cli_diagnostic import CliContractError, _private_create
+from src.extraction.domestic_naver_search import search_naver
 from src.extraction.domestic_original_capture import OriginalCapture, fetch_html as capture_original_html
 from src.extraction.domestic_web_discovery import build_search_plan, prepare_observations, seen_original
 from src.source_spike.fresh_integrated_discovery import canonical, digest
@@ -112,6 +113,12 @@ def run_index_search(plan: dict, *, cli: str = "codex", seen_urls=frozenset()) -
         schema_path.write_text(json.dumps(_URL_SCHEMA), encoding="utf-8")
         return [_search_unseen(request, plan["window"], cli, schema_path, seen_urls)
                 for request in plan["requests"] if request["surface"] in _INDEX_SURFACES]
+
+
+def search_web(plan, *, seen_urls=frozenset(), fetch_search=None):
+    rows = run_index_search(plan, seen_urls=seen_urls)
+    rows.extend(search_naver(plan, seen_urls=seen_urls, fetch_search=fetch_search))
+    return rows
 
 
 def _load(path):
@@ -217,7 +224,7 @@ def _start_next(seed_run, previous_run, output, as_of, lookback_days):
                   "candidate_id": next_plan["selected"]["candidate_id"],
                   "candidate": next_plan["selected"]["need"], "out_dir": str(output.resolve())}
     _private_create(output / "rotation.json", transition)
-    indexed = run_index_search(next_plan, seen_urls=_followup_urls(next_plan))
+    indexed = search_web(next_plan, seen_urls=_followup_urls(next_plan))
     _private_create(output / "web-observations.json", {"plan_sha256": digest(next_plan), "observations": indexed})
     return {**transition, "web_requests_completed": sum(row["status"] == "COMPLETE" for row in indexed)}
 
@@ -302,7 +309,7 @@ def main(argv=None):
             output = args.run_dir / "web-observations.json"
             if output.exists():
                 raise ValueError("This run already contains web observations")
-            rows = run_index_search(plan, seen_urls=seen_urls | _followup_urls(plan))
+            rows = search_web(plan, seen_urls=seen_urls | _followup_urls(plan))
             _private_create(output, {"plan_sha256": digest(plan), "observations": rows})
             return 0 if any(row["status"] == "COMPLETE" for row in rows) else 1
         if args.command == "select":
