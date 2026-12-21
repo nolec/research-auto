@@ -48,3 +48,39 @@ artifacts/extraction/calibration/audit-local/
 /artifacts/single-case/66574-cli-persistent-v3/
 /artifacts/single-case/66574-cli-persistent-v4/
 /artifacts/single-case/66545-cli-persistent-v1/
+
+# Local experiment runs, replay assets and integration backups
+/artifacts/roblox-[0-9][0-9][0-9]/
+/artifacts/domestic-integration-343/
+/artifacts/recurring-work-pilot-341/
+/artifacts/preserve-main-wip-349/
+/artifacts/evidence-pilot/
+/artifacts/llm-experiment-20261120.html
+/artifacts/scanned-pdf-experiment/
+/artifacts/periodic-report-portfolio/
+/artifacts/spreadsheet-pilot-example/
+
+# Local evaluation labels and holdouts (keep prompts and new datasets visible)
+/configs/extraction/semantic-cluster-development-v1.csv
+/configs/extraction/semantic-problem-development-v1.csv
+/configs/extraction/semantic-problem-holdout-v1-ai-reference.json
+/configs/extraction/semantic-problem-holdout-v1-ko-corrections.json
+/configs/extraction/semantic-problem-holdout-v1-ko.json
+/configs/extraction/solution-gap-holdout-v1.json
+/configs/extraction/solution-gap-holdout-v2.json
+
+# Local pilot deliverables and image exports
+/output/pdf/child-art-sorting-pilot.pdf
+/outputs/epub-order-rehearsal-20261124/
+/outputs/epub-order-timed-rehearsal-20261124/
+/outputs/epub-pilot-20261124/
+/outputs/excel-pdf-pilot-20261124/
+/outputs/hwpx-form-pilot-20261207/
+/outputs/periodic-report-portfolio-20261123/
+/outputs/report-sample-20261123/
+/outputs/scanned-pdf-sales-sample/
+/outputs/spreadsheet-pilot-20261122/
+/generated_images/exec-????????-????-????-????-????????????.png
+/generated_images/kmong-periodic-report-main-652x488.png
+/generated_images/kmong-spreadsheet-portfolio/
+/generated_images/kmong-epub-877279/
