@@ -1,4 +1,4 @@
-"""Validate saved public Roblox Studio sources and send them to existing V2."""
+"""Collect or validate public Roblox Studio sources and send them to existing V2."""
 
 import argparse
 import json
@@ -8,6 +8,7 @@ from pathlib import Path
 from jsonschema import ValidationError
 
 from src.extraction import cross_source_discovery
+from src.extraction.roblox_public import collect_public
 from src.extraction.codex_cli_diagnostic import _private_create
 from src.source_spike.fresh_integrated_discovery import canonical, digest
 
@@ -118,13 +119,28 @@ def run(spec, root, *, call=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--input", type=Path)
+    source.add_argument("--live", action="store_true")
+    parser.add_argument("--as-of", type=date.fromisoformat, default=date.today())
+    parser.add_argument("--limit", type=int, default=8)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--out-dir", type=Path)
     args = parser.parse_args(argv)
     try:
-        spec = json.loads(args.input.read_text(encoding="utf-8"))
+        if args.live:
+            if not args.out_dir:
+                parser.error("--live requires --out-dir")
+            args.out_dir.mkdir(mode=0o700, parents=True, exist_ok=False)
+            spec, log = collect_public(args.as_of, limit=args.limit)
+            _private_create(args.out_dir / "collection.json", log)
+            _private_create(args.out_dir / "originals.json", spec)
+            if log["status"] == "FAILED":
+                parser.error("Public collection failed. See collection.json")
+            args.out_dir = args.out_dir / "assessment"
+        else:
+            spec = json.loads(args.input.read_text(encoding="utf-8"))
         if args.check:
             _, result = prepare(spec)
         else:

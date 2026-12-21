@@ -1,6 +1,7 @@
 from datetime import date
 
 from src.extraction import domestic_web_discovery as web
+from src.extraction import roblox_discovery as roblox
 
 
 def test_recurring_profile_only_accepts_action_with_repetition():
@@ -25,6 +26,27 @@ def test_recurring_gate_before_v2():
     assert [r["id"] for r in packet["records"]] == ["0"]
     assert report["recurring_signals"]["0"]["quote"] == hits[0]["summary"]
     assert report["requests"]["web-need"]["hits"][1]["reason"] == "NO_RECURRING_ACTION"
+
+
+def test_live_devforum_reads_first_post_not_search_or_reply():
+    def get(path):
+        if path.startswith("/search.json"):
+            return {"topics": [{"id": i} for i in [1, 1, 2, 3, 4]]}
+        n = int(path.split("/")[-1].split(".")[0])
+        if n == 4:
+            raise OSError("unavailable")
+        post = dict(topic_id=n, post_number=1, user_id=88, cooked="<p>Batch publish please.</p>",
+                    created_at="2026-09-18T00:00:00Z" if n == 1 else "2026-09-17T00:00:00Z")
+        return {"post_stream": {"posts": [dict(post, post_number=2, cooked="reply")] +
+                                ([] if n == 3 else [post])}}
+    spec, log = roblox.collect_public(date(2026, 12, 16), limit=5, fetch=get)
+    packet, coverage = roblox.prepare(spec)
+    assert len(packet["records"]) == 1
+    assert packet["records"][0]["summary"] == "Batch publish please."
+    assert not coverage["reviewed_source_ids"]
+    assert log["status"] == "PARTIAL"
+    assert len(log["attempts"]) == 4
+
 
 
 def test_recurring_web_queries_target_readable_korean_boards():
