@@ -245,6 +245,11 @@ def main(argv=None):
     follow.add_argument("--as-of", type=date.fromisoformat, default=datetime.now(ZoneInfo("Asia/Seoul")).date())
     follow.add_argument("--lookback-days", type=int, default=90)
     follow.add_argument("--out-dir", type=Path, required=True)
+    batch = commands.add_parser("batch")
+    batch.add_argument("--seed-run", type=Path, required=True)
+    batch.add_argument("--out-dir", type=Path, required=True)
+    batch.add_argument("--count", type=int, choices=range(5, 11), default=5)
+    batch.add_argument("--as-of", type=date.fromisoformat, default=datetime.now(ZoneInfo("Asia/Seoul")).date())
     next_run = commands.add_parser("next")
     next_run.add_argument("--seed-run", type=Path, required=True)
     next_run.add_argument("--previous-run", type=Path, required=True)
@@ -281,6 +286,12 @@ def main(argv=None):
                 _private_create(args.out_dir / "discovery-history.json", snapshot)
             _private_create(args.out_dir / "search-plan.json", plan)
             return 0
+        if args.command == "batch":
+            from src.extraction.domestic_batch import run_batch
+            result = run_batch(args.seed_run, args.out_dir, args.as_of, args.count,
+                               search=search_web, assess=_assess)
+            print(json.dumps(result, ensure_ascii=False))
+            return 0 if result["status"] == "COMPLETE" else 1
         if args.command == "follow-up":
             plan = domestic_followup.plan_from_run(args.seed_run, args.as_of, args.lookback_days)
             args.out_dir.mkdir(mode=0o700, parents=True, exist_ok=False)

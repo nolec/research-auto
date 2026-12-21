@@ -105,7 +105,7 @@ def build_plan(as_of: date, candidates, records, *, covered_ids=(), history=None
     prompt, inputs = _PROMPT, choices
     if history["attempts"]:
         prompt += (" Keep earlier outcomes out of the new investigation. Prefer a task "
-                   "whose operation and deliverable differ from every previous need.")
+                   "from a different everyday domain whose operation and deliverable differ from every previous need.")
         inputs = {"candidates": choices, "previous_needs": [row["need"] for row in history["attempts"]]}
     selected = call(_STAGE, inputs, prompt, _SCHEMA)
     Draft202012Validator(_SCHEMA).validate(selected)
@@ -128,7 +128,7 @@ def build_plan(as_of: date, candidates, records, *, covered_ids=(), history=None
     }
 
 
-def plan_from_run(seed_run: Path, as_of: date, lookback_days=90, *, previous_run=None):
+def plan_from_run(seed_run: Path, as_of: date, lookback_days=90, *, previous_run=None, batch_history=None):
     intake_path, _, report = cross_source_discovery.completed_run_inputs(seed_run / "v2-run" / "v2")
     intake, _ = candidate_assessment._load(intake_path)
     records, _ = candidate_assessment._load(seed_run / "v2-run" / "packet.json")
@@ -149,7 +149,7 @@ def plan_from_run(seed_run: Path, as_of: date, lookback_days=90, *, previous_run
         if supply_plan["assessment_sha256"] != digest(report) or gaps["plan_sha256"] != digest(supply_plan):
             raise ValueError("Previous market results do not bind to the seed assessment")
         covered.update(row["candidate_id"] for row in gaps["markets"] if row["status"] == "COVERED")
-    history = None
+    history = batch_history
     if previous_run is not None:
         prior, _ = candidate_assessment._load(previous_run / "search-plan.json")
         coverage, _ = candidate_assessment._load(previous_run / "coverage.json")
