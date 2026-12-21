@@ -462,3 +462,27 @@ def test_failed_candidate_comparison_retries_without_restarting_v2(tmp_path, mon
     assert cli.main(["select", "--run-dir", str(run_dir)]) == 0
     assert json.loads((run_dir / "candidate-selection.json").read_text())["next_candidate"]["id"] == "new"
     assert (run_dir / "result.json").read_bytes() == old_result
+
+
+def test_preview_proposes_one_retry_per_empty_channel_without_v2(tmp_path, capsys):
+    root = tmp_path / "preview"
+    root.mkdir()
+    plan = build_search_plan(AS_OF, profile="everyday")
+    (root / "search-plan.json").write_text(json.dumps(plan))
+    url = "https://play.google.com/store/apps/details?id=sample.inventory"
+    row = {"request_id": "app-review", "method": "DIRECT_BROWSER", "search_url": url,
+           "status": "COMPLETE", "hits": [{"id": "listing", "url": url, "access": "ORIGINAL",
+           "role": "user", "market": "domestic", "summary": "앱 안내", "published_date": AS_OF.isoformat()}]}
+    path = tmp_path / "input.json"
+
+    def preview(rows):
+        path.write_text(json.dumps({"plan_sha256": digest(plan), "observations": rows}))
+        assert cli.main(["preview", "--run-dir", str(root), "--observations", str(path)]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    report = preview([row])
+    assert report["channels"]["APP_REVIEW"]["excluded"] == {"APP_LISTING_ONLY": 1}
+    assert report["channels"]["APP_REVIEW"]["originals"] == 0
+    assert [r["id"] for r in report["fallback_requests"]] == ["app-review"]
+    assert preview([row, dict(row, fallback=True)])["fallback_requests"] == []
+    assert list(root.iterdir()) == [root / "search-plan.json"]

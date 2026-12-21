@@ -17,7 +17,7 @@ from src.extraction.codex_cli_development_v2 import MODEL
 from src.extraction.codex_cli_diagnostic import CliContractError, _private_create
 from src.extraction.domestic_naver_search import search_naver
 from src.extraction.domestic_original_capture import OriginalCapture, fetch_html as capture_original_html
-from src.extraction.domestic_web_discovery import build_search_plan, prepare_observations, seen_original
+from src.extraction.domestic_web_discovery import build_search_plan, channel_counts, prepare_observations, seen_original
 from src.source_spike.fresh_integrated_discovery import canonical, digest
 
 
@@ -139,11 +139,7 @@ def _select(root, assessment, seen_names):
             "unseen_candidates": len(selected["unseen_candidates"]), "seen_candidates": len(selected["excluded"])}
 
 
-def _assess(root, plan, observation_files, review_path, seen_urls, seen_names):
-    for path in (root / "coverage.json", root / "reviewed-packet.json", root / "source-originals.json",
-                 root / "v2-run", root / "candidate-selection.json", root / "result.json"):
-        if path.exists():
-            raise ValueError("Use a new run directory for a new assessment")
+def _collect(plan, observation_files, seen_urls, *, preview=False):
     observations = []
     for path in observation_files:
         capture = _load(path)
@@ -155,6 +151,17 @@ def _assess(root, plan, observation_files, review_path, seen_urls, seen_names):
     packet, coverage = prepare(
         plan, observations, refresh=originals.refresh, verify_index_records=originals.verify_index_records,
         seen_urls=seen_urls)
+    if preview and "channels" not in coverage:
+        coverage["channels"] = channel_counts(coverage["requests"], observations, seen_urls | _followup_urls(plan))
+    return packet, coverage, originals
+
+
+def _assess(root, plan, observation_files, review_path, seen_urls, seen_names):
+    for path in (root / "coverage.json", root / "reviewed-packet.json", root / "source-originals.json",
+                 root / "v2-run", root / "candidate-selection.json", root / "result.json"):
+        if path.exists():
+            raise ValueError("Use a new run directory for a new assessment")
+    packet, coverage, originals = _collect(plan, observation_files, seen_urls)
     validate_review = review_path is not None
     if validate_review:
         review = _load(review_path)
@@ -263,6 +270,9 @@ def main(argv=None):
     market.add_argument("--next-out-dir", type=Path)
     web = commands.add_parser("web")
     web.add_argument("--run-dir", type=Path, required=True)
+    preview = commands.add_parser("preview", help="Check original-source coverage before running V2")
+    preview.add_argument("--run-dir", type=Path, required=True)
+    preview.add_argument("--observations", type=Path, action="append", required=True)
     assess = commands.add_parser("assess")
     assess.add_argument("--run-dir", type=Path, required=True)
     assess.add_argument("--observations", type=Path, action="append", required=True)
@@ -303,6 +313,10 @@ def main(argv=None):
             return 0
         plan = _load(args.run_dir / "search-plan.json")
         seen_urls, seen_names = history.load_snapshot(args.run_dir, plan)
+        if args.command == "preview":
+            _, coverage, _ = _collect(plan, args.observations, seen_urls, preview=True)
+            print(json.dumps(coverage, ensure_ascii=False))
+            return 0
         if args.command == "market":
             if (args.seed_run is None) != (args.next_out_dir is None):
                 raise ValueError("--seed-run and --next-out-dir are required together")

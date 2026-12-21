@@ -1,7 +1,7 @@
 """Define topic-free Korean search requests and prepare verified source packets."""
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, timedelta
 from urllib.parse import parse_qs, urlsplit
 
@@ -19,6 +19,12 @@ _SEARCHES = (
     ("app-review", "APP_REVIEW", '한국 앱 리뷰 불편 있으면 좋겠어요 (site:apps.apple.com/kr/app OR site:play.google.com/store/apps/details)', "앱 사용자 요구"),
     ("contract", "CONTRACT", '외주 의뢰 구현 기능 자동화 프로젝트', "유료 발주 요청"),
 )
+_FALLBACK_QUERIES = {
+    "WEB": '"이런 기능" "계속 불편" 생활 사용자 게시판',
+    "NAVER_CAFE": '"불편해서" "다른 방법" 생활',
+    "NAVER_KIN": '"따로 해야" "방법 없나요" 생활',
+    "APP_REVIEW": 'site:play.google.com/store/apps/details 한국 일상 사용자 리뷰 있었으면',
+}
 _NAVER_SURFACES = {"NAVER_CAFE": ("tab.cafe.", "article"), "NAVER_KIN": ("tab.kin.", "kin")}
 
 
@@ -106,7 +112,7 @@ def seen_original(url, seen_urls):
     return app is None or app[2] is not None
 
 
-def _record(hit, direct, complete, start, end, refresh, seen_urls):
+def _record(hit, direct, complete, start, end, refresh, seen_urls, *, everyday=False):
     key = hit.get("id")
     url = hit.get("url")
     access = hit.get("access")
@@ -122,6 +128,9 @@ def _record(hit, direct, complete, start, end, refresh, seen_urls):
     elif not complete or not direct or access != "ORIGINAL":
         report["access"] = "EXCERPT"
         report["reason"] = "ORIGINAL_UNVERIFIED"
+    elif (everyday and hit.get("role") == "user" and identifier[0] in {"play.google.com", "apps.apple.com"}
+          and not (app_store_identity(url) or (None, None, None))[2]):
+        report["reason"] = "APP_LISTING_ONLY"
     else:
         market = market_status(identifier[0], hit.get("market"))
         if market != "DOMESTIC":
@@ -131,6 +140,10 @@ def _record(hit, direct, complete, start, end, refresh, seen_urls):
         if refresh is not None and role in ("buyer", "user", "alternative"):
             hit = refresh(hit)
         summary = hit.get("summary")
+        if (everyday and role == "user" and identifier[0] == "play.google.com"
+                and isinstance(summary, str) and not re.search(r"[가-힣]", summary)):
+            report["reason"] = "NO_KOREAN_REVIEW_TEXT"
+            return report, identifier, None
         published = hit.get("published_date")
         if role not in ("buyer", "user", "alternative") or not isinstance(summary, str) or not summary.strip():
             raise ValueError("Verified original requires a supported role and source text")
@@ -162,12 +175,41 @@ def _accept(report, item, identity, record, records, by_url):
     report["accepted_source_ids"].append(record["id"])
 
 
+def channel_counts(reports, observations, seen_urls):
+    channels = {}
+    for row in reports.values():
+        channel = channels.setdefault(row["surface"], {
+            "indexed_urls": set(), "originals": 0, "browser_originals": 0,
+            "http_originals": 0, "excluded": Counter(),
+        })
+        for hit in row["hits"]:
+            if hit["reason"]:
+                channel["excluded"][hit["reason"]] += 1
+            else:
+                channel["originals"] += 1
+                channel["http_originals" if hit.get("verification") == "PUBLIC_HTTP" else "browser_originals"] += 1
+    for row in observations:
+        if row["method"] not in ("WEB_INDEX", "NAVER_SEARCH"):
+            continue
+        channel = channels[reports[row["request_id"]]["surface"]]
+        channel["indexed_urls"].update(canonical(hit["url"]) for hit in row["hits"])
+        for hit in row.get("excluded_hits", []):
+            if not seen_original(hit["url"], seen_urls):
+                raise ValueError("Excluded index hit is absent from the run history")
+            channel["indexed_urls"].add(canonical(hit["url"]))
+            channel["excluded"]["SEEN_IN_PREVIOUS_RUN"] += 1
+    for channel in channels.values():
+        channel["indexed_urls"] = len(channel["indexed_urls"])
+    return channels
+
+
 def prepare_observations(plan: dict, observations: list[dict], *, refresh=None,
                          verify_index_records=None, seen_urls=frozenset()) -> tuple[dict, dict]:
     if not isinstance(observations, list):
         raise ValueError("Expected a list of search observations")
     start, end = map(date.fromisoformat, plan["window"])
     requests = {row["id"]: row for row in plan["requests"]}
+    everyday = plan.get("profile") == "everyday"
     reports = {}
     records, by_url = {}, {}
     indexed = defaultdict(set)
@@ -211,7 +253,8 @@ def prepare_observations(plan: dict, observations: list[dict], *, refresh=None,
             report.update(method=method, status=attempt_status)
         for hit in hits:
             reopened = open_from_index and canonical(hit.get("url")) in indexed[key]
-            item, url_identity, record = _record(hit, direct or reopened, status == "COMPLETE", start, end, refresh, seen_urls)
+            item, url_identity, record = _record(
+                hit, direct or reopened, status == "COMPLETE", start, end, refresh, seen_urls, everyday=everyday)
             report["hits"].append(item)
             if record is not None:
                 _accept(report, item, url_identity, record, records, by_url)
@@ -236,7 +279,8 @@ def prepare_observations(plan: dict, observations: list[dict], *, refresh=None,
         if expanded:
             item.update(reason="REVIEW_COLLECTION", verification="PUBLIC_HTTP")
         for original in verified:
-            checked, original_identity, record = _record(original, True, True, start, end, None, seen_urls)
+            checked, original_identity, record = _record(
+                original, True, True, start, end, None, seen_urls, everyday=everyday)
             checked["verification"] = "PUBLIC_HTTP"
             destination = item
             if expanded:
@@ -246,6 +290,16 @@ def prepare_observations(plan: dict, observations: list[dict], *, refresh=None,
             if record is not None:
                 _accept(report, destination, original_identity, record, records, by_url)
     extra = {}
+    if everyday:
+        channels = channel_counts(reports, observations, seen_urls)
+        retried = {requests[row["request_id"]]["surface"] for row in observations if row.get("fallback") is True}
+        fallback = {}
+        for row in reports.values():
+            surface = row["surface"]
+            if surface in _FALLBACK_QUERIES and not channels[surface]["originals"] and surface not in retried:
+                fallback.setdefault(surface, {"id": row["id"], "surface": surface,
+                                              "query": _FALLBACK_QUERIES[surface]})
+        extra.update(channels=channels, fallback_requests=list(fallback.values()))
     if plan.get("profile") == "recurring":
         signals = {}
         for key, row in list(records.items()):

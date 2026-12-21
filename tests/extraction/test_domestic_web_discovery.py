@@ -103,3 +103,21 @@ def test_seen_app_listing_can_still_supply_an_unseen_review():
     assert [row["reason"] for row in coverage["requests"]["app-review"]["hits"]] == [
         "REVIEW_COLLECTION", "SEEN_IN_PREVIOUS_RUN", None,
     ]
+
+
+def test_everyday_counts_verified_reviews_and_excludes_foreign_play_cards():
+    plan = discovery.build_search_plan(AS_OF, profile="everyday")
+    listing = "https://play.google.com/store/apps/details?id=example.notes"
+    rows = [observation("app-review", None, [hit("app", url=listing, access="EXCERPT")], method="WEB_INDEX")]
+
+    def verify(_hit):
+        return [dict(id=key, url=listing + "&reviewId=" + key, access="ORIGINAL",
+                     role="user", market="domestic", published_date=AS_OF.isoformat(), summary=text)
+                for key, text in [("kr", "필기 검색이 어려워요"), ("other", "Need better search")]], None
+
+    packet, coverage = discovery.prepare_observations(plan, rows, verify_index_records=verify)
+    assert [r["id"] for r in packet["records"]] == ["kr"]
+    channel = coverage["channels"]["APP_REVIEW"]
+    assert channel["indexed_urls"] == channel["originals"] == channel["http_originals"] == 1
+    assert channel["excluded"]["NO_KOREAN_REVIEW_TEXT"] == 1
+    assert coverage["fallback_requests"] == []

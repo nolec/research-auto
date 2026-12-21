@@ -35,6 +35,10 @@ python3 -m src.extraction.domestic_web_search_cli assess --run-dir NEW_OUTPUT \
 
 이미 검토한 국내 원문 묶음은 `python3 -m src.extraction.autonomous_discovery --market domestic --domestic-input REVIEWED_PACKET.json --out-dir NEW_OUTPUT`으로 분석할 수 있다.
 
+V2 실행 전에 `python3 -m src.extraction.domestic_web_search_cli preview --run-dir NEW_OUTPUT --observations NEW_OUTPUT/web-observations.json`으로 채널별 원문 수, 확인 방식과 제외 사유를 점검할 수 있다. 원문을 다시 확인하므로 네트워크를 사용할 수 있으며 결과는 표준 출력으로만 표시한다.
+
+`plan --profile everyday`에서는 앱 소개를 사용자 리뷰로 세지 않고 Google Play 사용자 리뷰에 한글 본문이 있는지 확인한다. 원문이 없는 채널은 `fallback_requests`에 대체 검색어를 한 번 제안한다. 재검색한 관측은 같은 요청 ID에 `fallback: true`를 붙여 기존 관측과 함께 전달한다.
+
 ## 국내 후속 탐색
 
 여러 후보를 비교하려면 완료된 국내 실행 디렉터리와 새 출력 경로를 지정한다.
