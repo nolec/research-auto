@@ -65,11 +65,26 @@ python3 -m src.extraction.cross_source_discovery --input PACKET.json --check
 python3 -m src.extraction.cross_source_discovery --input PACKET.json --out-dir NEW_OUTPUT
 ```
 
-입력에 기준일 `as_of`와 `records` 배열을 넣는다. 각 출처의 필드는 `id`, `url`, `role`(`buyer`, `user`, `alternative`), `published_date`, 원문 `summary`다. 대체 기능 문서의 게시일이 불명확하면 비워 둔다. 인용할 수 있는 후속 결과는 `followup`에 넣고, 배경 설명은 `context`에 넣는다.
+입력에 기준일 `as_of`와 `records` 배열을 넣는다. 각 출처의 필드는 `id`, `url`, `role`(`buyer`, `user`, `alternative`), `published_date`, 원문 `summary`다. 대체 기능 문서의 게시일이 불명확하면 비워 둔다. 인용할 수 있는 후속 결과는 `followup`에 넣고, 배경 설명은 `context`에 넣는다. 발주 원문의 예산 표시는 `buyer` 자료의 `posted_budget`에 짧은 원문 인용으로 넣는다. V2는 한 발주에서 작업 하나가 추출된 경우 해당 작업의 예산 신호로 기록한다. 결제 또는 계약 체결 신호에는 해당 사실을 보여주는 별도 원문이 필요하다.
 
 V2가 작업을 추출해 묶는다. 모든 발주 원문이 하나의 공통 작업을 뒷받침하면 발주 그룹을 먼저 통합한다. 같은 작업을 뒷받침하는 사용자 그룹을 연결하고, 판정에서 각 출처를 한 번씩 집계한다. 통합 후에도 사용자 출처가 서로 다른 발주 후보에 걸치면 해당 연결을 보류하고 사유를 저장한다. 원문 검토 기록은 후보 ID 없이 `reviewer`와 `evidence`로 전달할 수 있다. 한 출처가 여러 후보에 걸치거나 인용이 해당 작업과 맞지 않으면 그 기록의 적용을 보류한다. 판정에는 기존 기준을 사용한다.
 
-`result.json`은 발주와 사용자 사례가 함께 있는 후보 ID와 검토 근거 연결 결과를 보여 준다. `v2/`에는 분석 단계별 기록, `source-links.json`과 `linked-analysis.json`에는 연결 인용과 판정에 전달한 후보, `assessment.json`과 `review.md`에는 판정 결과가 저장된다. V2가 시간 초과로 중단되면 동일한 입력에 `--resume-from PREVIOUS_OUTPUT/v2`를 사용해 확인된 단계부터 다시 실행할 수 있다. V2 분석까지 완료했다면 `--v2-result PREVIOUS_OUTPUT/v2/result.json`으로 연결과 판정만 실행할 수 있다.
+`result.json`은 발주와 사용자 사례가 함께 있는 후보 ID와 검토 근거 연결 결과를 보여 준다. `v2/`에는 분석 단계별 기록, `source-links.json`과 `linked-analysis.json`에는 연결 인용과 판정에 전달한 후보, `assessment.json`과 `review.md`에는 판정 결과가 저장된다. V2가 시간 초과, CLI 오류 이벤트 또는 작업 프로세스 강제 종료로 중단되면 동일한 입력에 `--resume-from PREVIOUS_OUTPUT/v2`를 사용해 확인된 단계부터 다시 실행할 수 있다. V2 분석까지 완료했다면 `--v2-result PREVIOUS_OUTPUT/v2/result.json`으로 연결과 판정만 실행할 수 있다.
+
+### 새 후보 판정과 이전 실행 비교
+
+```sh
+python3 -m src.extraction.rerun_discovery \
+  --input PACKET.json \
+  --previous PREVIOUS_RUN_DIR \
+  --out-dir NEW_OUTPUT
+```
+
+`--previous`에는 완료된 교차 출처 실행의 디렉터리를 지정한다. 명령은 이전 입력과 판정의 연결을 확인한 뒤 새 V2 실행과 후보 판정을 수행한다. 새 출력에는 엔진의 `assessment.json`과 `review.md`, 출처별 공고 예산·지불 의향과 실제 결제 신호를 비교한 `comparison.md`와 `comparison.json`이 남는다. 비교는 출처 ID와 URL을 기준으로 한다. 실행이 중단되면 종료 코드 1과 엔진의 실패 기록으로 중단 지점을 확인한다. 출력 디렉터리는 새 경로를 사용한다.
+
+V2 분석 중 실행 프로세스가 중단되면 같은 입력을 사용해 `--resume-from INTERRUPTED_RUN_DIR/v2`를 추가하고 새 출력 디렉터리를 지정하면 검증된 단계부터 이어간다.
+
+교차 출처 V2는 검증을 마친 모델 요청을 `v2/progress.json`에 기록한다. 강제 종료 후 최종 결과 파일이 없으면, 새 실행은 이전 프로세스가 종료된 상태에서 이 체크포인트를 읽고 입력·모델·요청 파일 및 스키마 해시를 대조한다. 체크포인트에 올라간 요청은 재사용한다.
 
 ## 국내 탐색과 시장 진입 결과의 경계
 

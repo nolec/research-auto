@@ -679,3 +679,99 @@ def test_apply_candidate_checks_rejects_foreign_analysis_or_candidate(tmp_path, 
     with pytest.raises(ValueError, match="checks|candidate"):
         cross.apply_candidate_checks(original, path, output)
     assert not output.exists()
+
+
+def test_rerun_command_compares_budget_and_payment_by_source(tmp_path, monkeypatch):
+    from src.extraction import cross_source_discovery, rerun_discovery
+
+    previous = tmp_path / 'previous'
+    cross_source_discovery.run(packet(), previous, call=model())
+    new_input = packet()
+    new_input['records'][0]['posted_budget'] = '$30–50 USD'
+    packet_path = tmp_path / 'packet.json'
+    packet_path.write_text(json.dumps(new_input))
+    monkeypatch.setattr(cross_source_discovery.v2, '_call', model(separate=True))
+    output = tmp_path / 'rerun'
+
+    status = rerun_discovery.main([
+        '--input', str(packet_path), '--previous', str(previous), '--out-dir', str(output),
+    ])
+
+    assert status == 0
+    assert (output / 'assessment.json').is_file()
+    assert (output / 'review.md').is_file()
+    report = json.loads((output / 'comparison.json').read_text())
+    row = next(row for row in report['sources'] if row['source_id'] == 'brief')
+    assert row['budget']['before'] == [{'state': 'unknown', 'quote': None}]
+    assert row['budget']['after'] == [{'state': 'yes', 'quote': '$30–50 USD'}]
+    assert row['actual_payment']['before'] == row['actual_payment']['after'] == [
+        {'state': 'unknown', 'quote': None},
+    ]
+    markdown = (output / 'comparison.md').read_text()
+    assert '$30–50 USD' in markdown
+    assert '미확인 → 미확인' in markdown
+
+
+@pytest.mark.parametrize('reason', ['CLI_TIMEOUT', 'CLI_ERROR_EVENT'])
+def test_rerun_command_preserves_failed_execution_until_resumed(tmp_path, monkeypatch, reason):
+    from src.extraction import cross_source_discovery, rerun_discovery
+
+    previous = tmp_path / 'previous'
+    cross_source_discovery.run(packet(), previous, call=model())
+    packet_path = tmp_path / 'packet.json'
+    packet_path.write_text(json.dumps(packet()))
+    output = tmp_path / 'rerun'
+
+    original_call = model()
+
+    def fail(stage, *args):
+        if stage == 'groups':
+            raise cross_source_discovery.v2.cli.CliContractError(reason)
+        return original_call(stage, *args)
+
+    monkeypatch.setattr(cross_source_discovery.v2, '_call', fail)
+    status = rerun_discovery.main([
+        '--input', str(packet_path), '--previous', str(previous), '--out-dir', str(output),
+    ])
+
+    assert status == 1
+    assert json.loads((output / 'result.json').read_text())['reason'] == reason
+    assert not (output / 'comparison.md').exists()
+
+    def resume(stage, *args):
+        assert stage not in ('tasks', 'grouping-scope'), 'validated requests should be reused'
+        return original_call(stage, *args)
+
+    monkeypatch.setattr(cross_source_discovery.v2, '_call', resume)
+    resumed = tmp_path / 'resumed'
+    assert rerun_discovery.main([
+        '--input', str(packet_path), '--previous', str(previous), '--out-dir', str(resumed),
+        '--resume-from', str(output / 'v2'),
+    ]) == 0
+    assert json.loads((resumed / 'v2' / 'result.json').read_text())['reused_requests'] == [
+        'tasks-01', 'grouping-scope-01',
+    ]
+    assert (resumed / 'comparison.md').is_file()
+
+
+def test_rerun_command_rejects_a_mismatched_previous_assessment_before_model_call(
+        tmp_path, monkeypatch, capsys):
+    from src.extraction import cross_source_discovery, rerun_discovery
+
+    previous = tmp_path / 'previous'
+    cross_source_discovery.run(packet(), previous, call=model())
+    intake = previous / 'intake.json'
+    intake.write_bytes(intake.read_bytes() + b'\n')
+    packet_path = tmp_path / 'packet.json'
+    packet_path.write_text(json.dumps(packet()))
+    output = tmp_path / 'rerun'
+    monkeypatch.setattr(cross_source_discovery.v2, '_call', lambda *args: pytest.fail('Unexpected model call'))
+
+    with pytest.raises(SystemExit) as error:
+        rerun_discovery.main([
+            '--input', str(packet_path), '--previous', str(previous), '--out-dir', str(output),
+        ])
+
+    assert error.value.code == 2
+    assert 'Assessment does not match its run metadata and intake' in capsys.readouterr().err
+    assert not output.exists()
