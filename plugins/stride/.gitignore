@@ -1,0 +1,4 @@
+*.rbxmx
+*.rbxlx
+*.zip
+node_modules/
